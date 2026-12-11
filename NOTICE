@@ -1,0 +1,17 @@
+herdr-agentic-workbench
+Copyright 2026 Konstantin Valeev
+
+This product contains modified copies of mods that ship with Herdr (https://herdr.dev),
+licensed under the Apache License, Version 2.0:
+
+- wrapping-tabs/mods/wrapping-tabs/main.js, from Herdr's `tabs` mod. Changed: tabs wrap onto
+  more rows, square tab corners, optional extra buttons. The window button icons (win-*.svg)
+  are unchanged copies.
+- plex-layout/mods/plex-agents/main.js, from Herdr's `agents` mod. Changed: search field,
+  read and unread toggle, agent board button, row labels.
+- plex-layout/mods/plex-status/main.js, from Herdr's `workspace-status` mod. Changed: the
+  focused pane's details and pane buttons.
+- plex-layout/layouts/plex.json, from Herdr's `main` layout. Changed: structure, look and mods.
+
+This product contains the IBM Plex Mono font (plex-layout/mods/plex/fonts/), Copyright 2017
+IBM Corp., licensed under the SIL Open Font License, Version 1.1 (see OFL.txt in that folder).

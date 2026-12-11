@@ -1,0 +1,411 @@
+{
+  "about": "Made-up spaces and agents for the preview screenshots. Nothing here is real.",
+  "spaces": [
+    {
+      "name": "acme-api",
+      "agents": [
+        {
+          "id": "rate",
+          "tab": "Rate limiter",
+          "branch": "feat/rate-limit",
+          "state": "working",
+          "pinned": true,
+          "title": "Rate limiting for the public API",
+          "session": "0f6c2a51-1b7e-4c1e-9a52-3f0d8c1a7b01",
+          "ask": "Add rate limiting to the public API. Limits must hold across replicas.",
+          "said": "The token bucket works on one node. I am adding a Redis backing store, so the limits hold across replicas.",
+          "tool": [
+            "Edit",
+            {
+              "file_path": "src/middleware/rate_limit.ts"
+            }
+          ],
+          "todos": [
+            "completed",
+            "completed",
+            "completed",
+            "in_progress",
+            "pending"
+          ],
+          "screen": [
+            [
+              "you",
+              "Add rate limiting to the public API. Limits must hold across replicas."
+            ],
+            [
+              "say",
+              "I'll add a token bucket middleware first, then back it with Redis."
+            ],
+            [
+              "tool",
+              "Write(src/middleware/rate_limit.ts)"
+            ],
+            [
+              "result",
+              "Wrote 86 lines to src/middleware/rate_limit.ts"
+            ],
+            [
+              "tool",
+              "Bash(npm test -- rate_limit)"
+            ],
+            [
+              "result",
+              "Tests: 14 passed, 14 total"
+            ],
+            [
+              "say",
+              "The token bucket works on one node. I am adding a Redis backing store, so the limits hold across replicas."
+            ],
+            [
+              "tool",
+              "Edit(src/middleware/rate_limit.ts)"
+            ]
+          ],
+          "note": "Before the release\n\n- Redis store for the limits\n- Load test: 10k requests per second\n- Limits per API key, not per IP\n- Update the API docs (docs space)\n\nAsk ops about the Redis memory limit."
+        },
+        {
+          "id": "login",
+          "tab": "Login redirect",
+          "branch": "fix/login-redirect",
+          "state": "blocked",
+          "kind": "permission",
+          "title": "Login redirect loop on Safari",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000002",
+          "ask": "Users on Safari get a redirect loop after login. Find out why.",
+          "said": "The session cookie has SameSite=Strict, so Safari drops it on the OAuth callback. I need to run the migration that adds the new cookie setting.",
+          "tool": [
+            "Bash",
+            {
+              "command": "npm run db:migrate",
+              "description": "Run the cookie settings migration"
+            }
+          ],
+          "screen": [
+            [
+              "you",
+              "Users on Safari get a redirect loop after login. Find out why."
+            ],
+            [
+              "tool",
+              "Read(src/auth/session.ts)"
+            ],
+            [
+              "result",
+              "Read 142 lines"
+            ],
+            [
+              "say",
+              "The session cookie has SameSite=Strict, so Safari drops it on the OAuth callback. I need to run the migration that adds the new cookie setting."
+            ],
+            [
+              "tool",
+              "Bash(npm run db:migrate)"
+            ],
+            [
+              "result",
+              "Waiting for your permission"
+            ]
+          ]
+        },
+        {
+          "id": "pg",
+          "tab": "Postgres 17",
+          "branch": "chore/postgres-17",
+          "state": "done",
+          "title": "Upgrade to Postgres 17",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000003",
+          "ask": "Upgrade the database to Postgres 17 and fix what breaks.",
+          "said": "The upgrade is finished. All 412 tests pass on Postgres 17, and PR #318 is ready for review.",
+          "pr": 318,
+          "screen": [
+            [
+              "you",
+              "Upgrade the database to Postgres 17 and fix what breaks."
+            ],
+            [
+              "tool",
+              "Bash(docker compose up -d db)"
+            ],
+            [
+              "result",
+              "Container acme-db started"
+            ],
+            [
+              "tool",
+              "Bash(npm test)"
+            ],
+            [
+              "result",
+              "Tests: 412 passed, 412 total"
+            ],
+            [
+              "say",
+              "The upgrade is finished. All 412 tests pass on Postgres 17, and PR #318 is ready for review."
+            ]
+          ]
+        },
+        {
+          "id": "flaky",
+          "tab": "Flaky tests",
+          "branch": "fix/flaky-invoices",
+          "state": "idle",
+          "title": "Flaky invoice test",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000004",
+          "ask": "invoice_test.ts fails about once in ten CI runs. Why?",
+          "said": "The test assumed the local time zone. I fixed it and set TZ=UTC in CI.",
+          "screen": [
+            [
+              "you",
+              "invoice_test.ts fails about once in ten CI runs. Why?"
+            ],
+            [
+              "say",
+              "The test assumed the local time zone. I fixed it and set TZ=UTC in CI."
+            ]
+          ]
+        }
+      ],
+      "extra_tabs": [
+        "API server",
+        "Logs",
+        "psql",
+        "Load test",
+        "Redis"
+      ]
+    },
+    {
+      "name": "web-app",
+      "agents": [
+        {
+          "id": "dark",
+          "tab": "Dark mode",
+          "branch": "feat/dark-mode",
+          "state": "working",
+          "pinned": true,
+          "title": "Dark mode toggle",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000005",
+          "ask": "Add a dark mode toggle to the settings page.",
+          "said": "The theme tokens are in place. Two helpers check the contrast and update the snapshot tests.",
+          "tool": [
+            "Bash",
+            {
+              "command": "npm run test -- theme",
+              "description": "Run the theme tests"
+            }
+          ],
+          "todos": [
+            "completed",
+            "completed",
+            "in_progress",
+            "pending"
+          ],
+          "subagents": [
+            [
+              "Check the contrast of every button",
+              "Read",
+              {
+                "file_path": "src/components/Button.tsx"
+              }
+            ],
+            [
+              "Update the snapshot tests",
+              "Bash",
+              {
+                "description": "Update snapshots"
+              }
+            ]
+          ],
+          "screen": [
+            [
+              "you",
+              "Add a dark mode toggle to the settings page."
+            ],
+            [
+              "say",
+              "The theme tokens are in place. Two helpers check the contrast and update the snapshot tests."
+            ],
+            [
+              "tool",
+              "Task(Check the contrast of every button)"
+            ],
+            [
+              "tool",
+              "Task(Update the snapshot tests)"
+            ],
+            [
+              "tool",
+              "Bash(npm run test -- theme)"
+            ]
+          ]
+        },
+        {
+          "id": "a11y",
+          "tab": "Checkout a11y",
+          "branch": "fix/checkout-a11y",
+          "state": "idle",
+          "title": "Accessible checkout form",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000006",
+          "ask": "Make the checkout form work with a screen reader.",
+          "said": "All form fields have labels now, and screen readers announce the error text. The Lighthouse accessibility score is 100.",
+          "screen": [
+            [
+              "you",
+              "Make the checkout form work with a screen reader."
+            ],
+            [
+              "say",
+              "All form fields have labels now, and screen readers announce the error text. The Lighthouse accessibility score is 100."
+            ]
+          ]
+        },
+        {
+          "id": "bundle",
+          "tab": "Bundle size",
+          "branch": "perf/bundle",
+          "state": "done",
+          "title": "Smaller main bundle",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000007",
+          "ask": "The main bundle is too big. Make it smaller.",
+          "said": "The main bundle went from 412 KB to 268 KB. The chart library now loads only on the reports page.",
+          "screen": [
+            [
+              "you",
+              "The main bundle is too big. Make it smaller."
+            ],
+            [
+              "say",
+              "The main bundle went from 412 KB to 268 KB. The chart library now loads only on the reports page."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "docs",
+      "agents": [
+        {
+          "id": "notes",
+          "tab": "Release notes 2.4",
+          "branch": "docs/release-2.4",
+          "state": "working",
+          "title": "Release notes for 2.4",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000008",
+          "ask": "Write the release notes for version 2.4 from the merged PRs.",
+          "said": "There are 37 merged PRs since 2.3. I grouped them into features, fixes and breaking changes.",
+          "tool": [
+            "Write",
+            {
+              "file_path": "CHANGELOG.md"
+            }
+          ],
+          "screen": [
+            [
+              "you",
+              "Write the release notes for version 2.4 from the merged PRs."
+            ],
+            [
+              "tool",
+              "Bash(gh pr list --state merged --base main)"
+            ],
+            [
+              "result",
+              "37 pull requests"
+            ],
+            [
+              "say",
+              "There are 37 merged PRs since 2.3. I grouped them into features, fixes and breaking changes."
+            ],
+            [
+              "tool",
+              "Write(CHANGELOG.md)"
+            ]
+          ]
+        },
+        {
+          "id": "ref",
+          "tab": "API reference",
+          "branch": "docs/api-reference",
+          "state": "idle",
+          "title": "API reference pages",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000009",
+          "ask": "Generate reference pages for the v2 endpoints.",
+          "said": "The reference has a page for each of the 24 endpoints, with request and response examples.",
+          "screen": [
+            [
+              "you",
+              "Generate reference pages for the v2 endpoints."
+            ],
+            [
+              "say",
+              "The reference has a page for each of the 24 endpoints, with request and response examples."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "infra",
+      "agents": [
+        {
+          "id": "drift",
+          "tab": "Terraform drift",
+          "branch": "main",
+          "state": "blocked",
+          "kind": "question",
+          "title": "Terraform drift in staging",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000010",
+          "ask": "terraform plan shows changes in staging that nobody made. Check them.",
+          "said": "Two security groups in staging differ from the state file. Should I import them, or delete them?",
+          "tool": [
+            "AskUserQuestion",
+            {
+              "questions": [
+                {
+                  "question": "Import the two security groups, or delete them?"
+                }
+              ]
+            }
+          ],
+          "screen": [
+            [
+              "you",
+              "terraform plan shows changes in staging that nobody made. Check them."
+            ],
+            [
+              "tool",
+              "Bash(terraform plan -no-color)"
+            ],
+            [
+              "result",
+              "Plan: 0 to add, 2 to change, 0 to destroy"
+            ],
+            [
+              "say",
+              "Two security groups in staging differ from the state file. Should I import them, or delete them?"
+            ]
+          ]
+        },
+        {
+          "id": "cache",
+          "tab": "CI cache",
+          "branch": "ci/cache",
+          "state": "idle",
+          "title": "Faster CI with a dependency cache",
+          "session": "1a2b3c4d-0000-4a1b-8c2d-000000000011",
+          "ask": "CI takes 14 minutes. Can a cache make it faster?",
+          "said": "With the dependency cache, a CI run takes 6 minutes instead of 14.",
+          "screen": [
+            [
+              "you",
+              "CI takes 14 minutes. Can a cache make it faster?"
+            ],
+            [
+              "say",
+              "With the dependency cache, a CI run takes 6 minutes instead of 14."
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

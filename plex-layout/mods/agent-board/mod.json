@@ -1,0 +1,19 @@
+{
+  "place": "none",
+  "title": "Agent board",
+  "overlay": {
+    "kind": "dialog",
+    "width": 1,
+    "height": 1
+  },
+  "palette": [
+    {
+      "title": "Agent board",
+      "command": "mod.open",
+      "args": {
+        "name": "agent-board"
+      },
+      "words": "agents kanban tasks sessions"
+    }
+  ]
+}

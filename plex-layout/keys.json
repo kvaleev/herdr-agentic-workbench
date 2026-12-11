@@ -1,0 +1,9 @@
+{
+  "global": {
+    "cmd-alt-a": "mod.open:agent-board",
+    "cmd-alt-s": "mod.open:agent-snapshots"
+  },
+  "layout:plex": {
+    "cmd-shift-s": "layout.toggle:notes"
+  }
+}

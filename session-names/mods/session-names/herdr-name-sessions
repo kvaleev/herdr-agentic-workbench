@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Name each Claude Code session after its Herdr tab, by typing `/rename <tab name>` into it.
+
+usage: herdr-name-sessions            show what it would do
+       herdr-name-sessions --apply    do it
+       herdr-name-sessions --apply --quiet   do it, print only what it renamed (for the watcher)
+       herdr-name-sessions --only t7 [--apply]   just that terminal
+
+Rules:
+  - Only tabs someone named; a tab Herdr calls by its number is skipped.
+  - A second Claude Code pane in the same tab gets "<tab name> 2", and so on.
+  - Skipped when the session already has that name.
+  - A "done" session you have already looked at is renamed too, and then marked seen again
+    (the rename counts as a turn, which would otherwise show it as unread).
+  - Typed only into an idle session whose prompt is empty (it reads the screen first, and
+    `hc send --if idle` checks again), so it never lands in a running turn or on your draft.
+    Skipped sessions are tried again on the next run.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+CLAUDE_SESSIONS = os.path.join(HOME, ".claude", "sessions")
+# Herdr may start this script with a short PATH; look for hc where it is usually installed.
+os.environ["PATH"] = os.pathsep.join([os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
+                                      os.environ.get("PATH", "/usr/bin:/bin")])
+# Run from inside an agent's terminal, hc tags sent text as a message from that agent
+# (<hc from="t7">...</hc>), and Claude Code then sends "/rename ..." to the model instead of
+# running it. Without these variables the text arrives as typed.
+PLAIN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("HC_")}
+
+
+def core_call(method, params=None):
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+    p = subprocess.run(["hc", "connect", "--json"], input=req + "\n", capture_output=True, text=True, timeout=30)
+    for line in p.stdout.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            msg = json.loads(line)
+            if msg.get("id") == 1:
+                if "error" in msg:
+                    sys.exit("%s failed: %s" % (method, msg["error"]))
+                return msg["result"]
+    sys.exit("no answer from herdr-core for %s" % method)
+
+
+def leaves(node):
+    if not node:
+        return
+    term = (node.get("content") or {}).get("terminal")
+    if term:
+        yield term
+    for child in node.get("children") or []:
+        yield from leaves(child)
+
+
+def is_claude(fg):
+    # `claude ...`, or `node .../claude ...` for Claude Code installed with npm.
+    argv = (fg or {}).get("argv") or []
+    return any(os.path.basename(a) == "claude" for a in argv[:2])
+
+
+def session_name(pid):
+    try:
+        with open(os.path.join(CLAUDE_SESSIONS, "%s.json" % pid)) as f:
+            return json.load(f).get("name")
+    except (OSError, ValueError):
+        return None
+
+
+def prompt_text(address):
+    """The text on Claude Code's prompt line (the last line starting with ❯), or None."""
+    p = subprocess.run(["hc", "read", address, "--lines", "15"], capture_output=True, text=True, timeout=20)
+    if p.returncode != 0:
+        return None
+    prompts = [l for l in p.stdout.splitlines() if l.lstrip().startswith("❯")]
+    return prompts[-1].strip()[1:].strip() if prompts else None
+
+
+def keys(address, *names):
+    subprocess.run(["hc", "keys", address, *names], capture_output=True, text=True, timeout=15, env=PLAIN_ENV)
+
+
+def prompt_free(address, probe):
+    """True when the prompt has no text of the person's.
+    Claude Code draws hints in the empty prompt ('Try "fix lint errors"', a suggested next
+    prompt) that read like text. To tell them apart it types "/" and looks: a hint disappears
+    (the line is just "/"), a draft stays ("draft/"). Backspace then takes the "/" back."""
+    text = prompt_text(address)
+    if text is None:
+        return False
+    if text == "":
+        return True
+    if not probe:
+        return None  # can't tell without typing
+    keys(address, "/")
+    time.sleep(0.6)
+    after = prompt_text(address)
+    keys(address, "backspace")
+    time.sleep(0.4)
+    return after == "/"
+
+
+def keep_seen(address, old_turn):
+    """/rename counts as a turn and ends "done" again, so Herdr would show a session you had
+    read as unread. Once that turn has ended, mark it seen (Herdr's herdr.seen label)."""
+    for _ in range(20):
+        time.sleep(0.5)
+        p = subprocess.run(["hc", "get", address, "--json"], capture_output=True, text=True, timeout=15)
+        try:
+            t = json.loads(p.stdout)
+        except ValueError:
+            continue
+        turn = t.get("turn") or 0
+        if turn > old_turn and (t.get("status") or {}).get("state") in ("done", "idle"):
+            subprocess.run(["hc", "label", address, "herdr.seen=%d" % turn], capture_output=True, text=True, timeout=15)
+            return
+
+
+def main(argv):
+    apply = "--apply" in argv
+    quiet = "--quiet" in argv
+    only = argv[argv.index("--only") + 1] if "--only" in argv else None
+    doc = (core_call("doc.get", {"name": "herdr-app"}) or {}).get("value") or {}
+    listing = core_call("terminal.list", {})
+    terms = {t["address"]: t for t in (listing["terminals"] if isinstance(listing, dict) else listing)}
+
+    plan = []
+    for space in doc.get("spaces") or []:
+        for tab in space.get("tabs") or []:
+            name = (tab.get("name") or "").replace("\n", " ").strip()
+            n = 0
+            for address in leaves(tab.get("root")):
+                t = terms.get(address)
+                if only and address != only:
+                    continue
+                if not t or t.get("state") != "live" or not is_claude(t.get("foreground")):
+                    continue
+                n += 1
+                if not name:
+                    continue
+                want = name if n == 1 else "%s %d" % (name, n)
+                raw_state = state = (t.get("status") or {}).get("state")
+                # The core keeps saying "done" after a turn ends; Herdr shows it as idle once someone
+                # has looked (its herdr.seen label reaches the turn number). Only unseen is "done".
+                try:
+                    seen = int((t.get("labels") or {}).get("herdr.seen", -1))
+                except ValueError:
+                    seen = -1
+                # The core keeps saying "done" after a turn ends; Herdr shows it as idle once someone
+                # has looked (herdr.seen reaches the turn number). Only an unseen one is really "done".
+                if state == "done" and seen >= (t.get("turn") or 0):
+                    state = "done-seen"
+                plan.append((address, space.get("name") or "", want, session_name(t["foreground"].get("pid")), state, raw_state,
+                             t.get("turn") or 0))
+
+    renamed = 0
+    for address, space, want, have, state, raw_state, turn in plan:
+        if have == want:
+            result = "already named"
+        elif state == "done":
+            result = "later: done, not seen yet"
+        elif state not in ("idle", "done-seen"):
+            result = "later: %s" % (state or "no status")
+        elif not apply:
+            free = prompt_free(address, probe=False)
+            result = ("would rename" if free else "later: text in its prompt" if free is False
+                      else "would check its prompt (text or a hint), then rename")
+        elif not prompt_free(address, probe=True):
+            result = "later: text in its prompt"
+        else:
+            try:
+                # --if idle where the core says idle; a seen "done" fails that check, and was
+                # checked above (seen, prompt free).
+                guard = ["--if", "idle"] if raw_state == "idle" else []
+                p = subprocess.run(["hc", "send", *guard, address, "/rename " + want],
+                                   capture_output=True, text=True, timeout=15, env=PLAIN_ENV)
+                result = "renamed" if p.returncode == 0 else "failed: " + (p.stderr or p.stdout).strip()[:80]
+                if result == "renamed" and state == "done-seen":
+                    keep_seen(address, turn)
+            except subprocess.TimeoutExpired:
+                result = "later: it did not take the text"
+            renamed += result == "renamed"
+        if not quiet or result == "renamed" or result.startswith("failed"):
+            print("%-5s %-22s %-28s %s%s" % (address, space[:22], want[:28], result,
+                                             "" if have == want else "   (now: %s)" % ((have or "-")[:40])))
+    if not quiet and not apply:
+        print("\nNothing typed. Run with --apply to rename.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

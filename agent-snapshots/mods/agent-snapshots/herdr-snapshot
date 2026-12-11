@@ -1,0 +1,739 @@
+#!/usr/bin/env python3
+"""herdr-snapshot: save and restore Herdr spaces, tabs, splits and agent sessions.
+
+  herdr-snapshot save [--quiet]           write a snapshot (skipped if nothing changed)
+  herdr-snapshot list [--json]            list saved snapshots, newest first
+  herdr-snapshot show [FILE]              print what a snapshot contains
+  herdr-snapshot restore [FILE]           print the restore plan (changes nothing)
+  herdr-snapshot restore [FILE] --apply   carry out the plan
+
+FILE defaults to the newest snapshot. It can be a path, a file name in the snapshot
+folder, or a number from `list` (1 = newest).
+
+What a snapshot holds: the core's `herdr-app` layout document (spaces, tabs, splits,
+mod panes), and for every terminal its folder, its running program and, for Claude Code
+and Codex, the session ID to resume.
+
+What restore does:
+  - A tab that still exists, whose terminal now runs a plain shell where an agent ran
+    (after a reboot, a core crash or an agent exit), gets the agent resumed in that shell.
+  - A tab or space that is gone is created again, with its name, splits and mod panes,
+    and its agents resumed. Split sizes are not restored.
+  - Terminals that already run their agent, and other programs (servers, editors), are
+    left alone. Other programs are listed so you can start them yourself.
+
+Works with Python 3.9 and the standard library only.
+"""
+import glob
+import hashlib
+import json
+import os
+import shlex
+import sqlite3
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+SNAP_DIR = os.environ.get("HERDR_SNAPSHOT_DIR", os.path.join(HOME, ".local/share/herdr-snapshots"))
+KEEP = int(os.environ.get("HERDR_SNAPSHOT_KEEP", "200"))
+CLAUDE_SESSIONS = os.path.join(HOME, ".claude/sessions")
+CODEX_STATE = os.path.join(HOME, ".codex/state_5.sqlite")
+SHELLS = {"zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "nu", "xonsh", "pwsh"}
+EXTRA_PATH = [os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+os.environ["PATH"] = os.pathsep.join(EXTRA_PATH + [os.environ.get("PATH", "/usr/bin:/bin")])
+
+
+def die(msg):
+    print("herdr-snapshot: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------- core and app access
+
+def core_call(method, params=None):
+    """One JSON-RPC call to herdr-core over `hc connect`."""
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+    try:
+        p = subprocess.run(["hc", "connect", "--json"], input=req + "\n", capture_output=True,
+                           text=True, timeout=30)
+    except FileNotFoundError:
+        die("hc not found on PATH")
+    except subprocess.TimeoutExpired:
+        die("herdr-core did not answer " + method)
+    for line in p.stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        msg = json.loads(line)
+        if msg.get("id") == 1:
+            if "error" in msg:
+                die("%s failed: %s" % (method, msg["error"]))
+            return msg["result"]
+    die("no answer from herdr-core for %s: %s" % (method, (p.stderr or p.stdout).strip()[:300]))
+
+
+def app_do(command, args):
+    """Run a Herdr app command; returns its JSON result or raises RuntimeError."""
+    p = subprocess.run(["herdr-app", "do", command, json.dumps(args)], capture_output=True, text=True)
+    out = p.stdout.strip()
+    try:
+        res = json.loads(out) if out else {}
+    except ValueError:
+        res = {"error": out or p.stderr.strip()}
+    if p.returncode != 0 or (isinstance(res, dict) and "error" in res):
+        raise RuntimeError("%s: %s" % (command, res.get("error") if isinstance(res, dict) else res))
+    return res
+
+
+def hc_send(address, text):
+    p = subprocess.run(["hc", "send", address, text], capture_output=True, text=True, timeout=90)
+    if p.returncode != 0:
+        raise RuntimeError("hc send %s: %s" % (address, (p.stderr or p.stdout).strip()))
+
+
+# ---------------------------------------------------------------- agent sessions
+
+def is_shell(fg):
+    """True when the terminal shows its shell prompt (no program in the foreground)."""
+    if not fg or not fg.get("argv"):
+        return True
+    return os.path.basename(fg["argv"][0]).lstrip("-") in SHELLS
+
+
+def agent_argv(fg):
+    """The command line from the agent's own name on: `claude ...`, or `node .../claude ...`
+    (Claude Code installed with npm) without the interpreter."""
+    argv = (fg or {}).get("argv") or []
+    for i, a in enumerate(argv[:2]):
+        if os.path.basename(a) in ("claude", "codex"):
+            return argv[i:]
+    return argv
+
+
+def program_kind(fg):
+    argv = agent_argv(fg)
+    if not argv:
+        return None
+    name = os.path.basename(argv[0])
+    return name if name in ("claude", "codex") else None
+
+
+def claude_flags(argv):
+    """Flags to keep when resuming: everything but how the session was chosen."""
+    drop_with_value = {"--resume", "-r", "--session-id", "--fork-session"}
+    drop = {"--continue", "-c", "--resume", "-r"}
+    out, skip = [], False
+    for i, a in enumerate(argv[1:], 1):
+        if skip:
+            skip = False
+            continue
+        key = a.split("=", 1)[0]
+        if key in drop_with_value and "=" not in a:
+            nxt = argv[i + 1] if i + 1 < len(argv) else ""
+            skip = bool(nxt) and not nxt.startswith("-")
+            continue
+        if key in drop or key in drop_with_value:
+            continue
+        out.append(a)
+    return out
+
+
+def claude_session(fg):
+    path = os.path.join(CLAUDE_SESSIONS, "%s.json" % fg.get("pid"))
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+    except (OSError, ValueError):
+        rec = {}
+    sid = rec.get("sessionId")
+    guessed = False
+    if not sid:  # fall back to an explicit --resume ID on the command line
+        argv = fg.get("argv", [])
+        for i, a in enumerate(argv):
+            if a in ("--resume", "-r") and i + 1 < len(argv):
+                sid = argv[i + 1]
+            elif a.startswith("--resume="):
+                sid = a.split("=", 1)[1]
+        guessed = bool(sid)
+    if not sid:
+        return None
+    return {"kind": "claude", "session_id": sid, "cwd": rec.get("cwd") or fg.get("cwd"),
+            "name": rec.get("name"), "flags": claude_flags(agent_argv(fg)), "guessed": guessed}
+
+
+def codex_threads():
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % CODEX_STATE, uri=True, timeout=2)
+        rows = con.execute("select id, cwd, updated_at_ms from threads where archived = 0").fetchall()
+        con.close()
+        return rows
+    except sqlite3.Error:
+        return []
+
+
+def codex_session(fg, claimed, threads, previous=None):
+    argv = fg.get("argv", [])
+    sid = None
+    if "resume" in argv:
+        rest = argv[argv.index("resume") + 1:]
+        sid = next((a for a in rest if not a.startswith("-")), None)
+    if sid:
+        return {"kind": "codex", "session_id": sid, "cwd": fg.get("cwd"), "guessed": False}
+    # No ID on the command line: keep the last snapshot's answer for this terminal, if it
+    # is still a conversation in that folder that nobody else claims.
+    prev = (previous or {}).get("session_id")
+    if prev and prev not in claimed and any(t[0] == prev and t[1] == fg.get("cwd") for t in threads):
+        return {"kind": "codex", "session_id": prev, "cwd": fg.get("cwd"), "guessed": True}
+    # Else the newest unclaimed conversation in that folder.
+    cands = sorted((t for t in threads if t[1] == fg.get("cwd") and t[0] not in claimed),
+                   key=lambda t: -(t[2] or 0))
+    if not cands:
+        return {"kind": "codex", "session_id": None, "cwd": fg.get("cwd"), "guessed": True}
+    return {"kind": "codex", "session_id": cands[0][0], "cwd": fg.get("cwd"), "guessed": True}
+
+
+def resume_command(agent):
+    cd = "cd %s" % shlex.quote(agent["cwd"]) if agent.get("cwd") else None
+    if agent["kind"] == "claude":
+        cmd = " ".join(["claude"] + [shlex.quote(f) for f in agent.get("flags", [])]
+                       + ["--resume", shlex.quote(agent["session_id"])])
+    elif agent["kind"] == "codex":
+        cmd = "codex resume " + shlex.quote(agent["session_id"]) if agent.get("session_id") else "codex resume --last"
+    else:
+        return None
+    return "%s && %s" % (cd, cmd) if cd else cmd
+
+
+# ---------------------------------------------------------------- save
+
+def collect():
+    doc = core_call("doc.get", {"name": "herdr-app"})
+    listing = core_call("terminal.list", {})
+    terms = listing["terminals"] if isinstance(listing, dict) else listing
+    threads = codex_threads()
+    explicit_codex = set()
+    for t in terms:
+        fg = t.get("foreground") or {}
+        argv = fg.get("argv", [])
+        if program_kind(fg) == "codex" and "resume" in argv:
+            rest = [a for a in argv[argv.index("resume") + 1:] if not a.startswith("-")]
+            if rest:
+                explicit_codex.add(rest[0])
+    out = {}
+    claimed = set(explicit_codex)
+    previous = {}
+    for p in snapshots()[:50]:
+        try:
+            for a, t in load(p)["terminals"].items():
+                if a not in previous and (t.get("agent") or {}).get("kind") == "codex":
+                    previous[a] = t["agent"]
+        except (OSError, ValueError, KeyError):
+            continue
+    for t in sorted(terms, key=lambda t: t["address"]):
+        fg = t.get("foreground")
+        kind = program_kind(fg)
+        agent = None
+        if kind == "claude":
+            agent = claude_session(fg)
+        elif kind == "codex":
+            agent = codex_session(fg, claimed, threads, previous.get(t["address"]))
+            if agent.get("session_id"):
+                claimed.add(agent["session_id"])
+        labels = t.get("labels") or {}
+        out[t["address"]] = {
+            "address": t["address"],
+            "space": labels.get("herdr.space"),
+            "tab": labels.get("herdr.tab"),
+            "where": labels.get("where"),
+            "cwd": t.get("cwd"),
+            "title": t.get("title"),
+            "pinned": labels.get("herdr.pinned") in ("1", "true"),
+            "parent": t.get("parent"),
+            "program": None if is_shell(fg) else {"argv": fg.get("argv"), "cwd": fg.get("cwd")},
+            "agent": agent,
+        }
+    return {"version": 1, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "layout": (doc or {}).get("value"), "terminals": out}
+
+
+def fingerprint(snap):
+    """What counts as a change: structure, folders, programs and sessions (not titles)."""
+    slim = {"layout": snap["layout"], "terminals": {
+        a: {k: v for k, v in t.items() if k in ("space", "tab", "cwd", "program", "agent", "pinned")}
+        for a, t in snap["terminals"].items()}}
+    return hashlib.sha256(json.dumps(slim, sort_keys=True).encode()).hexdigest()
+
+
+def snapshots():
+    return sorted(glob.glob(os.path.join(SNAP_DIR, "*.json")), reverse=True)
+
+
+def cmd_save(quiet):
+    snap = collect()
+    if not snap["layout"] or not snap["layout"].get("spaces"):
+        die("the layout document is empty; not saving over good snapshots")
+    snap["fingerprint"] = fingerprint(snap)
+    os.makedirs(SNAP_DIR, exist_ok=True)
+    existing = snapshots()
+    if existing:
+        try:
+            with open(existing[0]) as f:
+                if json.load(f).get("fingerprint") == snap["fingerprint"]:
+                    if not quiet:
+                        print("unchanged since %s" % os.path.basename(existing[0]))
+                    return
+        except (OSError, ValueError):
+            pass
+    path = os.path.join(SNAP_DIR, time.strftime("%Y%m%d-%H%M%S") + ".json")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(snap, f, indent=1)
+    os.replace(tmp, path)
+    for old in snapshots()[KEEP:]:
+        os.remove(old)
+    if not quiet:
+        spaces = snap["layout"]["spaces"]
+        agents = sum(1 for t in snap["terminals"].values() if t["agent"])
+        print("saved %s: %d spaces, %d tabs, %d agents" % (
+            path, len(spaces), sum(len(s["tabs"]) for s in spaces), agents))
+
+
+# ---------------------------------------------------------------- show / list
+
+def resolve(arg):
+    snaps = snapshots()
+    if not snaps:
+        die("no snapshots in %s" % SNAP_DIR)
+    if arg is None:
+        return snaps[0]
+    if arg.isdigit() and 1 <= int(arg) <= len(snaps):
+        return snaps[int(arg) - 1]
+    for cand in (arg, os.path.join(SNAP_DIR, arg), os.path.join(SNAP_DIR, arg + ".json")):
+        if os.path.isfile(cand):
+            return cand
+    die("no snapshot %s" % arg)
+
+
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def leaves(node):
+    if node.get("type") == "block":
+        return [node]
+    out = []
+    for c in node.get("children", []):
+        out += leaves(c)
+    return out
+
+
+def tab_label(tab, i):
+    return tab.get("name") or str(i + 1)
+
+
+def cmd_list(as_json=False):
+    if as_json:
+        out = []
+        for i, p in enumerate(snapshots(), 1):
+            try:
+                s = load(p)
+                spaces = s["layout"]["spaces"]
+                out.append({"n": i, "file": p, "name": os.path.basename(p)[:-5], "saved_at": s.get("saved_at"),
+                            "spaces": len(spaces), "tabs": sum(len(x["tabs"]) for x in spaces),
+                            "agents": sum(1 for t in s["terminals"].values() if t["agent"])})
+            except (OSError, ValueError, KeyError):
+                pass
+        print(json.dumps({"dir": SNAP_DIR, "snapshots": out}))
+        return
+    for i, p in enumerate(snapshots(), 1):
+        try:
+            s = load(p)
+            spaces = s["layout"]["spaces"]
+            agents = sum(1 for t in s["terminals"].values() if t["agent"])
+            print("%3d  %s  %d spaces, %d tabs, %d agents" % (
+                i, os.path.basename(p)[:-5], len(spaces), sum(len(x["tabs"]) for x in spaces), agents))
+        except (OSError, ValueError, KeyError):
+            print("%3d  %s  (unreadable)" % (i, os.path.basename(p)))
+
+
+def describe_leaf(leaf, terms):
+    c = leaf.get("content", {})
+    if "mod" in c:
+        return "mod %s %s" % (c["mod"], json.dumps(c.get("props") or {}))
+    t = terms.get(c.get("terminal"), {})
+    a = t.get("agent")
+    if a:
+        sid = a.get("session_id") or "?"
+        return "%s %s %s%s" % (c.get("terminal"), a["kind"], sid, " (guessed)" if a.get("guessed") else "")
+    if t.get("program"):
+        return "%s runs: %s" % (c.get("terminal"), " ".join(t["program"]["argv"]))
+    return "%s shell in %s" % (c.get("terminal"), t.get("cwd"))
+
+
+def cmd_show(arg):
+    path = resolve(arg)
+    s = load(path)
+    print("snapshot %s (saved %s)" % (path, s.get("saved_at")))
+    for sp in s["layout"]["spaces"]:
+        print("\n%s%s" % (sp.get("name") or "(unnamed space)", "  on " + sp["machine"] if sp.get("machine") else ""))
+        for i, tab in enumerate(sp["tabs"]):
+            ls = leaves(tab["root"])
+            print("  tab %s%s" % (tab_label(tab, i), "  (%d panes)" % len(ls) if len(ls) > 1 else ""))
+            for leaf in ls:
+                print("      " + describe_leaf(leaf, s["terminals"]))
+
+
+# ---------------------------------------------------------------- restore
+
+class Plan:
+    def __init__(self):
+        self.steps = []   # (description, function or None)
+        self.notes = []
+        self.claimed = {}  # (kind, session id) -> the tab that resumes it
+
+    def add(self, desc, fn=None):
+        self.steps.append((desc, fn))
+
+    def claim(self, agent, label):
+        """One conversation is resumed in one terminal only. Two terminals can share a session
+        (both started with the same `claude --resume <id>`); resuming it twice would make two
+        agents write one transcript. The first tab in the snapshot keeps it."""
+        sid = agent.get("session_id")
+        if not sid:
+            return True
+        key = (agent.get("kind"), sid)
+        if key in self.claimed:
+            self.notes.append("%s: its %s session %s is also in %s; left as a shell. For a second, "
+                              "separate copy, run `%s` there" % (label, agent.get("kind"), sid, self.claimed[key],
+                                                                 resume_command(agent)))
+            return False
+        self.claimed[key] = label
+        return True
+
+
+def current_state():
+    doc = core_call("doc.get", {"name": "herdr-app"})
+    listing = core_call("terminal.list", {})
+    terms = listing["terminals"] if isinstance(listing, dict) else listing
+    return (doc or {}).get("value") or {"spaces": []}, {t["address"]: t for t in terms}
+
+
+def strip_machine(i):
+    return i.split("/")[-1] if i else i
+
+
+def match_space(snap_space, cur_spaces, used):
+    for sp in cur_spaces:
+        if sp["id"] == snap_space["id"] and sp["id"] not in used:
+            return sp
+    name = snap_space.get("name")
+    if name:
+        same = [sp for sp in cur_spaces if sp.get("name") == name and sp["id"] not in used
+                and sp.get("machine") == snap_space.get("machine")]
+        if len(same) == 1:
+            return same[0]
+    return None
+
+
+def match_tab(snap_tab, cur_space, used):
+    for t in cur_space["tabs"]:
+        if t["id"] == snap_tab["id"] and t["id"] not in used:
+            return t
+    name = snap_tab.get("name")
+    if name:
+        same = [t for t in cur_space["tabs"] if t.get("name") == name and t["id"] not in used]
+        if len(same) == 1:
+            return same[0]
+    return None
+
+
+def plan_resume(plan, address, agent, live, label):
+    cmd = resume_command(agent)
+    if not cmd:
+        return
+    t = live.get(address)
+    if not t:
+        plan.notes.append("%s: terminal %s is gone; its pane was not rebuilt" % (label, address))
+        return
+    fg = t.get("foreground")
+    if not is_shell(fg):
+        kind = program_kind(fg)
+        if kind != agent["kind"]:
+            plan.notes.append("%s: %s runs %s, left alone" % (label, address, " ".join(fg.get("argv", []))))
+        return  # the agent (or something else) is already running there
+    if not plan.claim(agent, label):
+        return
+    sid = agent.get("session_id") or "newest"
+    plan.add("%s: resume %s session %s in %s%s%s" % (label, agent["kind"], sid, address,
+                                                    " (guessed)" if agent.get("guessed") else "",
+                                                    " (last seen %s)" % agent["from"] if agent.get("from") else ""),
+             lambda: hc_send(address, cmd))
+
+
+def build_tab(plan, snap, sp_name, tab, index, space_ref, new_space_args=None):
+    """Steps that create a tab (or a whole space, for its first tab) with its splits."""
+    terms = snap["terminals"]
+    label = "%s / %s" % (sp_name, tab_label(tab, index))
+    state = {"pane": {}, "terminal": {}}  # snapshot leaf id -> new pane / terminal
+    shared = set()  # leaves whose session another tab resumes: they get a shell
+    for leaf in leaves(tab["root"]):
+        t = terms.get((leaf.get("content") or {}).get("terminal")) or {}
+        if t.get("agent") and not plan.claim(t["agent"], label):
+            shared.add(leaf["id"])
+
+    def leaf_args(leaf):
+        c = leaf.get("content", {})
+        if "mod" in c:
+            return {"mod": c["mod"], "props": c.get("props") or {}}, None
+        t = terms.get(c.get("terminal"), {})
+        agent = t.get("agent")
+        folder = (agent or {}).get("cwd") or t.get("cwd")
+        return {"folder": folder} if folder else {}, t
+
+    def after_create(leaf, res, t):
+        state["pane"][leaf["id"]] = res.get("pane")
+        term = res.get("terminal")
+        state["terminal"][leaf["id"]] = term
+        if not t or not term:
+            return
+        agent = None if leaf["id"] in shared else t.get("agent")
+        if agent and resume_command(agent):
+            hc_send(term, resume_command(agent))
+        elif t.get("cwd") and not agent:
+            hc_send(term, "cd %s" % shlex.quote(t["cwd"]))
+        if t.get("program"):
+            plan.notes.append("%s: %s ran `%s`; start it again yourself" % (
+                label, term, " ".join(t["program"]["argv"])))
+        if t.get("pinned"):
+            app_do("terminal.pin", {"terminal": term, "pinned": True})
+
+    first = leaves(tab["root"])[0]
+
+    def create_first():
+        args, t = leaf_args(first)
+        if new_space_args is not None:
+            a = dict(new_space_args)
+            if "mod" in args:
+                raise RuntimeError("a space whose first pane is a mod can't be created; skipped")
+            if args.get("folder"):
+                a["folder"] = args["folder"]
+            res = app_do("space.new", a)
+            space_ref["id"] = res.get("space")
+            if tab.get("name"):
+                app_do("tab.rename", {"id": res.get("tab"), "name": tab["name"]})
+        else:
+            a = dict(args)
+            a["space"] = space_ref["id"]
+            if tab.get("name"):
+                a["name"] = tab["name"]
+            res = app_do("tab.new", a)
+            try:
+                app_do("tab.move", {"id": res.get("tab"), "index": index + 1})
+            except RuntimeError:
+                pass
+        res.setdefault("pane", None)
+        if not res.get("pane"):
+            cur, _ = current_state()
+            for sp in cur["spaces"]:
+                for tb in sp["tabs"]:
+                    if tb["id"] == res.get("tab"):
+                        res["pane"] = leaves(tb["root"])[0]["id"]
+        after_create(first, res, t)
+
+    what = "create space %s" % sp_name if new_space_args is not None else "create tab %s" % label
+    plan.add("%s: %s" % (what, describe_leaf(first, terms)), create_first)
+
+    def split_steps(node):
+        """Split each container's later children off the previous child's first pane."""
+        if node.get("type") == "block":
+            return
+        kids = node.get("children", [])
+        direction = "right" if node.get("type") == "row" else "down"
+        for prev, kid in zip(kids, kids[1:]):
+            anchor = leaves(prev)[0]
+            target = leaves(kid)[0]
+
+            def do_split(anchor=anchor, target=target, direction=direction):
+                args, t = leaf_args(target)
+                a = {"direction": direction, "pane": state["pane"].get(anchor["id"])}
+                if "mod" in args:
+                    a.update(args)
+                res = app_do("pane.split", a)
+                after_create(target, res, t)
+
+            plan.add("  split %s of %s: %s" % (direction, label, describe_leaf(target, terms)), do_split)
+        for kid in kids:
+            split_steps(kid)
+
+    split_steps(tab["root"])
+
+
+def fill_lost_agents(path, snap, depth=200):
+    """A terminal with a plain shell in this snapshot gets the agent it last ran in an
+    older snapshot (same address, same tab). After a crash, Herdr starts shells where the
+    agents were, and an automatic save can record that before you restore."""
+    older = [p for p in snapshots() if os.path.basename(p) < os.path.basename(path)][:depth]
+    want = {a: t for a, t in snap["terminals"].items() if not t.get("agent") and not t.get("program")}
+    for p in older:
+        if not want:
+            break
+        try:
+            terms = load(p)["terminals"]
+        except (OSError, ValueError, KeyError):
+            continue
+        for a in list(want):
+            old = terms.get(a)
+            if old and old.get("agent") and old.get("tab") == want[a].get("tab"):
+                agent = dict(old["agent"])
+                agent["from"] = os.path.basename(p)[:-5]
+                want[a]["agent"] = agent
+                del want[a]
+
+
+def fix_duplicate_guesses(path, snap, depth=200):
+    """Two terminals must not resume one conversation because of a guess. A guessed agent
+    whose session another terminal also has takes the newest older answer for its own
+    address that nobody else in this snapshot has."""
+    def owners():
+        o = {}
+        for a, t in snap["terminals"].items():
+            ag = t.get("agent")
+            if ag and ag.get("session_id"):
+                o.setdefault((ag["kind"], ag["session_id"]), []).append(a)
+        return o
+    older = [p for p in snapshots() if os.path.basename(p) < os.path.basename(path)][:depth]
+    for key, addrs in owners().items():
+        if len(addrs) < 2:
+            continue
+        for a in addrs:
+            ag = snap["terminals"][a]["agent"]
+            if not ag.get("guessed"):
+                continue
+            taken = {k[1] for k in owners() if k[0] == ag["kind"]}
+            for p in older:
+                try:
+                    old = load(p)["terminals"].get(a, {}).get("agent")
+                except (OSError, ValueError, KeyError):
+                    continue
+                if old and old.get("kind") == ag["kind"] and old.get("session_id") not in taken:
+                    fixed = dict(old)
+                    fixed["from"] = os.path.basename(p)[:-5]
+                    snap["terminals"][a]["agent"] = fixed
+                    break
+
+
+def cmd_restore(arg, apply):
+    path = resolve(arg)
+    snap = load(path)
+    fill_lost_agents(path, snap)
+    fix_duplicate_guesses(path, snap)
+    cur, live = current_state()
+    plan = Plan()
+    # Sessions that already run somewhere are taken: no shell resumes them a second time.
+    for address, t in live.items():
+        fg = t.get("foreground")
+        kind = program_kind(fg)
+        argv = (fg or {}).get("argv") or []
+        ids = set()
+        if kind == "claude":
+            # Claude Code gives a resumed conversation a new ID: both the new one and the
+            # `--resume <id>` it continues count as taken.
+            ids.add((claude_session(fg) or {}).get("session_id"))
+            for i, a in enumerate(argv):
+                if a in ("--resume", "-r") and i + 1 < len(argv):
+                    ids.add(argv[i + 1])
+                elif a.startswith("--resume="):
+                    ids.add(a.split("=", 1)[1])
+        elif kind == "codex" and "resume" in argv:
+            rest = [a for a in argv[argv.index("resume") + 1:] if not a.startswith("-")]
+            ids.update(rest[:1])
+        where = (t.get("labels") or {}).get("where") or address
+        for sid in ids - {None}:
+            plan.claimed.setdefault((kind, sid), "%s (running in %s)" % (where, address))
+    used_spaces, used_tabs = set(), set()
+    for sp in snap["layout"]["spaces"]:
+        sp_name = sp.get("name") or "(unnamed space)"
+        cur_sp = match_space(sp, cur["spaces"], used_spaces)
+        if cur_sp is None:
+            args = {}
+            if sp.get("name"):
+                args["name"] = sp["name"]
+            if sp.get("machine"):
+                args["machine"] = sp["machine"]
+            ref = {"id": None}
+            for i, tab in enumerate(sp["tabs"]):
+                build_tab(plan, snap, sp_name, tab, i, ref, args if i == 0 else None)
+            continue
+        used_spaces.add(cur_sp["id"])
+        ref = {"id": cur_sp["id"]}
+        for i, tab in enumerate(sp["tabs"]):
+            cur_tab = match_tab(tab, cur_sp, used_tabs)
+            if cur_tab is None:
+                build_tab(plan, snap, sp_name, tab, i, ref)
+                continue
+            used_tabs.add(cur_tab["id"])
+            label = "%s / %s" % (sp_name, tab_label(tab, i))
+            cur_leaves = leaves(cur_tab["root"])
+            for j, leaf in enumerate(leaves(tab["root"])):
+                old = leaf.get("content", {}).get("terminal")
+                t = snap["terminals"].get(old) if old else None
+                if not t or not t.get("agent"):
+                    continue
+                # Same address in the same tab, else the pane at the same position.
+                address = old if old in live and strip_machine((live[old].get("labels") or {}).get("herdr.tab")) == cur_tab["id"] else None
+                if address is None and j < len(cur_leaves):
+                    address = cur_leaves[j].get("content", {}).get("terminal")
+                plan_resume(plan, address or old, t["agent"], live, label)
+
+    print("snapshot %s (saved %s)" % (path, snap.get("saved_at")))
+    if not plan.steps:
+        print("nothing to restore: every space, tab and agent is in place")
+    for desc, _ in plan.steps:
+        print("  " + desc)
+    if not apply:
+        for n in plan.notes:
+            print("  note: " + n)
+        if plan.steps:
+            print("\nnothing changed. run again with --apply to do this.")
+        return
+    if plan.steps:
+        cmd_save(quiet=True)  # keep the state just before the restore, too
+    failed = 0
+    for desc, fn in plan.steps:
+        if fn is None:
+            continue
+        try:
+            fn()
+            print("done: " + desc.strip())
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            failed += 1
+            print("FAILED: %s: %s" % (desc.strip(), e))
+    for n in plan.notes:
+        print("note: " + n)
+    if failed:
+        sys.exit(1)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    cmd, rest = argv[0], argv[1:]
+    flags = {a for a in rest if a.startswith("--")}
+    pos = [a for a in rest if not a.startswith("--")]
+    if cmd == "save":
+        cmd_save(quiet="--quiet" in flags)
+    elif cmd == "list":
+        cmd_list(as_json="--json" in flags)
+    elif cmd == "show":
+        cmd_show(pos[0] if pos else None)
+    elif cmd == "restore":
+        cmd_restore(pos[0] if pos else None, apply="--apply" in flags)
+    else:
+        die("unknown command %s (try --help)" % cmd)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

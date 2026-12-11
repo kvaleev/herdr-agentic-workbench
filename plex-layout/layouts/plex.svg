@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
+  <!-- Plex: sidebar (spaces, agents), wrapping tab bar, terminal, notes, status bar -->
+  <rect width="320" height="200" rx="8" fill="#070707"/>
+  <!-- sidebar -->
+  <rect x="0" y="0" width="70" height="200" rx="8" fill="#0d0d0d"/>
+  <rect x="70" y="0" width="1" height="200" fill="#242424"/>
+  <circle cx="12" cy="12" r="3" fill="#ff5f57"/><circle cx="21" cy="12" r="3" fill="#febc2e"/><circle cx="30" cy="12" r="3" fill="#28c840"/>
+  <g fill="#3a3a3a">
+    <rect x="8" y="28" width="40" height="4" rx="2"/>
+    <rect x="8" y="38" width="52" height="5" rx="2" fill="#202020"/>
+    <rect x="8" y="48" width="46" height="4" rx="2"/>
+    <rect x="8" y="57" width="50" height="4" rx="2"/>
+  </g>
+  <rect x="0" y="100" width="70" height="1" fill="#242424"/>
+  <rect x="8" y="108" width="54" height="8" rx="2" fill="#0b0b0b" stroke="#242424"/>
+  <g>
+    <rect x="8" y="124" width="36" height="4" rx="2" fill="#3a3a3a"/><circle cx="60" cy="126" r="2" fill="#7fa6d4"/>
+    <rect x="8" y="134" width="42" height="4" rx="2" fill="#3a3a3a"/><circle cx="60" cy="136" r="2" fill="none" stroke="#686969"/>
+    <rect x="8" y="144" width="30" height="4" rx="2" fill="#3a3a3a"/><circle cx="60" cy="146" r="2" fill="#d4b878"/>
+    <rect x="8" y="154" width="38" height="4" rx="2" fill="#3a3a3a"/><circle cx="60" cy="156" r="2" fill="#d47d7d"/>
+  </g>
+  <!-- tab bar, two rows -->
+  <rect x="71" y="0" width="249" height="30" fill="#0d0d0d"/>
+  <rect x="71" y="30" width="249" height="1" fill="#242424"/>
+  <g fill="#1b1b1b" stroke="#242424" stroke-width="0.5">
+    <rect x="76" y="4" width="34" height="10" rx="1"/><rect x="113" y="4" width="28" height="10" rx="1" fill="#0d0d0d"/>
+    <rect x="144" y="4" width="36" height="10" rx="1" fill="#0d0d0d"/><rect x="183" y="4" width="30" height="10" rx="1" fill="#0d0d0d"/>
+    <rect x="76" y="17" width="30" height="10" rx="1" fill="#0d0d0d"/><rect x="109" y="17" width="34" height="10" rx="1" fill="#0d0d0d"/>
+  </g>
+  <g fill="#3a3a3a"><rect x="250" y="7" width="16" height="4" rx="2"/><rect x="270" y="7" width="16" height="4" rx="2" fill="#686969"/><rect x="290" y="7" width="24" height="4" rx="2"/></g>
+  <!-- terminal -->
+  <rect x="78" y="31" width="166" height="153" fill="#0b0b0b"/>
+  <g fill="#2a2a2a">
+    <rect x="84" y="40" width="90" height="3" rx="1.5"/><rect x="84" y="48" width="130" height="3" rx="1.5"/>
+    <rect x="84" y="56" width="110" height="3" rx="1.5"/><rect x="84" y="64" width="70" height="3" rx="1.5" fill="#8fbf8f"/>
+    <rect x="84" y="72" width="120" height="3" rx="1.5"/><rect x="84" y="80" width="96" height="3" rx="1.5"/>
+  </g>
+  <!-- notes -->
+  <rect x="244" y="31" width="1" height="153" fill="#242424"/>
+  <rect x="245" y="31" width="75" height="153" fill="#0b0b0b"/>
+  <rect x="245" y="31" width="75" height="10" fill="#0b0b0b" stroke="#242424" stroke-width="0.5"/>
+  <rect x="250" y="34" width="18" height="4" rx="2" fill="#3a3a3a"/>
+  <rect x="251" y="48" width="52" height="3" rx="1.5" fill="#2a2a2a"/><rect x="251" y="55" width="40" height="3" rx="1.5" fill="#2a2a2a"/>
+  <!-- status bar -->
+  <rect x="71" y="184" width="249" height="16" fill="#0d0d0d"/>
+  <rect x="71" y="184" width="249" height="1" fill="#242424"/>
+  <rect x="78" y="190" width="40" height="4" rx="2" fill="#686969"/><rect x="240" y="190" width="30" height="4" rx="2" fill="#3a3a3a"/>
+  <rect x="276" y="190" width="38" height="4" rx="2" fill="#3a3a3a"/>
+</svg>

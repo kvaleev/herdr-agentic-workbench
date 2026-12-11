@@ -1,0 +1,19 @@
+{
+  "place": "none",
+  "title": "Snapshots",
+  "overlay": {
+    "kind": "dialog",
+    "width": 640,
+    "height": 520
+  },
+  "palette": [
+    {
+      "title": "Snapshots",
+      "command": "mod.open",
+      "args": {
+        "name": "agent-snapshots"
+      },
+      "words": "save restore sessions backup reboot"
+    }
+  ]
+}
