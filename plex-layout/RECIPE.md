@@ -1,11 +1,11 @@
 # Plex
 
-A complete Herdr window for a person who runs many coding agents. It uses IBM Plex Mono, a
-near-black dark theme and a warm light theme. The sidebar has the spaces and a searchable
-agents list. The tab bar wraps onto more rows and has Board and Notes buttons. Each tab has its
-own notes panel at the right. A status bar shows the focused pane and its buttons, because the
-panes have no header. In the background, the layout saves snapshots of the spaces and agent
-sessions.
+Plex is a complete Herdr window for a person who runs many coding agents. It uses IBM Plex
+Mono, a near-black dark theme and a light theme. The sidebar shows the spaces list and an
+agents list with a search field. When there are many tabs, the tab bar shows more rows. The tab
+bar has the Board and Notes buttons. A notes panel at the right shows a separate note for each
+tab. The panes have no header, so a status bar shows the focused pane and its buttons. In the
+background, the layout saves snapshots of the spaces and the agent sessions.
 
 ![Plex](preview.png)
 
@@ -13,74 +13,86 @@ sessions.
 
 From left to right:
 
-- **Sidebar**, 268px (44 to 480px), `chrome` background, 1px `border` line at its right:
-  - Herdr's brand bar, 46px (`workspace-chrome`), which also moves the window.
-  - The spaces list (`spaces`) and the agents list (`plex-agents`), with equal heights, at
-    least 90px each.
-  - Herdr's sidebar footer, 69px (`workspace-chrome` with `footer: true`).
+- **Sidebar**: 268px wide (44 to 480px), with a `chrome` background and a 1px `border` line at
+  its right. The sidebar contains:
+  - Herdr's brand bar (`workspace-chrome`), 46px high. A drag on the brand bar moves the
+    window.
+  - The spaces list (`spaces`) and the agents list (`plex-agents`). The two lists have equal
+    heights, and each list is at least 90px high.
+  - Herdr's sidebar footer (`workspace-chrome` with `footer: true`), 69px high.
 - **Work area**:
-  - The tab bar, 36px for one row (`wrapping-tabs`), which also moves the window. Its extra
-    buttons are "Board" (opens the agent board) and "Notes" (shows or hides the notes panel).
-  - A 15px empty column, then the shown tab's panes. Panes have the terminal background, no
-    border, no corner radius and 8px between them. A tab with one pane has the same frame.
-    The terminals have 12px of padding at the left and right.
-  - The notes panel, 340px (at least 220px), with a 1px `border` line between it and the
-    panes: a 30px header "Notes" with "Saved per tab", then an editor.
-  - The Files and Changes panel, 368px (280 to 900px), hidden until the person opens it.
-  - The status bar, 28px (`plex-status`): the focused pane's program icon, name and folder
-    (with `~` for the home folder), its agent state, "This computer" (or the machine name),
-    the branch, "N agents · N need you", the buttons Split right, Split down, Zoom (with two or
-    more panes) and Close pane, and the palette key ("⌘⇧P  commands").
-- **The look**: the font is IBM Plex Mono Text for terminals. The theme is `plex-dark` in dark
+  - The tab bar (`wrapping-tabs`), 36px high for one row. A drag on the tab bar moves the
+    window. The tab bar has two extra buttons: "Board" opens the agent board, and "Notes" shows
+    or hides the notes panel.
+  - An empty column, 15px wide, and then the panes of the shown tab. The panes have the
+    terminal background, no border, no corner radius and 8px between them. A tab with one pane
+    has the same frame. The terminals have 12px of padding at the left and right.
+  - The notes panel, 340px wide (at least 220px), with a 1px `border` line between the notes
+    panel and the panes. The notes panel has a 30px header with "Notes" and "Saved per tab",
+    and an editor under the header.
+  - The Files and Changes panel, 368px wide (280 to 900px). The panel is hidden until the
+    person opens it.
+  - The status bar (`plex-status`), 28px high. The status bar shows the program icon, the name
+    and the folder of the focused pane (with `~` for the home folder), its agent state, "This
+    computer" (or the machine name), the branch, "N agents · N need you", the buttons Split
+    right, Split down, Zoom (with two or more panes) and Close pane, and the palette key
+    ("⌘⇧P  commands").
+- **The look**: the terminals use the font IBM Plex Mono Text. The theme is `plex-dark` in dark
   mode and `plex-light` in light mode:
   - `plex-dark`: background `#0b0b0b`, text `#eaeaea`, canvas `#070707`, chrome `#0d0d0d`,
     surface `#101010`, raised `#1b1b1b`, border `#242424`, muted `#9a9b9b`, dim `#686969`,
     accent `#a3a4a4`.
   - `plex-light`: background `#fefefe`, text `#1a1a1a`, chrome `#f5f5f3`, raised `#e9e9e6`,
     border `#c8cbc7`, accent `#0675a3`, working `#cb720e`, blocked `#d0151c`, done `#127c43`.
-- The system title bar is hidden. On macOS, the window buttons are at 12, 16.
+- The layout hides the system title bar. On macOS, the window buttons are at 12, 16.
 
 ## How it behaves
 
 - **The agents list** is Herdr's agents list with these changes:
   - A search field under the "Agents" heading filters the rows by title, tab name, space and
-    program. Esc or × clears it. Agent navigation keys still go through every agent.
-  - A click on an idle agent's ring marks it unread (a filled dot). A click on a done agent's
-    dot marks it read. Looking at the agent marks it read too, as usual.
+    program. Esc or × clears the search field. The agent navigation keys still move through
+    every agent.
+  - A click on the ring of an idle agent marks the agent unread, and the ring changes to a
+    filled dot. A click on the dot of a done agent marks the agent read. As in Herdr, when the
+    person looks at an agent, Herdr also marks the agent read.
   - A board button next to the sort button opens the agent board.
-  - Pinned rows and rows sorted by priority show the tab title first, then "· space".
-- **Agent states** follow Herdr: working shows a spinner, blocked shows "Needs you" in the
-  `blocked` color, done shows a filled dot, idle shows a ring.
-- **Notes**: each tab has its own note. The editor saves each change in the mod's
-  `localStorage` and shows the note again when the person comes back to that tab.
-  `cmd-shift-s` shows or hides the panel.
-- **The board** (`cmd-alt-a`, the Board button or the agents list button): see `agent-board`.
-- **Snapshots** (`cmd-alt-s`): a 0px watcher block saves a snapshot after each change. See
-  `agent-snapshots`.
-- **Session names**: a 0px block runs `session-names`, but only while the layout option "Name
-  Claude sessions after tabs" is on (Settings > Look). The default is off.
+  - Pinned rows and rows sorted by priority show the tab title first and then "· space".
+- **Agent states** look the same as in Herdr. A working agent shows a spinner. A blocked agent
+  shows "Needs you" in the `blocked` color. A done agent shows a filled dot. An idle agent
+  shows a ring.
+- **Notes**: each tab has its own note. The editor saves each change in the `localStorage` of
+  the mod. When the person comes back to a tab, the editor shows the note of that tab again.
+  `cmd-shift-s` shows or hides the notes panel.
+- **The board**: `cmd-alt-a`, the Board button and the board button in the agents list open
+  the agent board. The recipe of `agent-board` describes the agent board.
+- **Snapshots**: `cmd-alt-s` opens the snapshots. A 0px watcher block saves a snapshot after
+  each change. The recipe of `agent-snapshots` describes the snapshots.
+- **Session names**: a 0px block runs `session-names` only while the layout option "Name
+  Claude sessions after tabs" is on. The option is in Settings > Look, and its default value
+  is off.
 
 ## Built from
 
-- `layouts/plex.json`: root `row` with `titlebar: "none"`, `traffic_lights: [12, 16]`,
+- `layouts/plex.json`: the root is a `row` with `titlebar: "none"`, `traffic_lights: [12, 16]`,
   `font: "IBM Plex Mono Text"`, `theme: {"light": "plex-light", "dark": "plex-dark"}`,
-  `terminal_padding: [0, 12]`, `background: "canvas"`, and the option `name_sessions`
-  (switch, default false). Node ids: `sidebar` (`brand`, `sidebar-lists` with `spaces` and
-  `agents`, `sidebar-footer`), `work` (`tabs`, `work-body` with `main-col` and `panel`,
-  `status`, `snapshot-watcher`, `session-names`). `main-col` has `left-inset` (15px) and
-  `main-row` with `main` (the tab block) and `notes`. `panel` has the stack `panel-body` with
-  `files` and `changes`.
-- `layouts/plex.svg`: the picture for Settings.
-- `themes/plex-dark.json`, `themes/plex-light.json`.
+  `terminal_padding: [0, 12]`, `background: "canvas"`, and the option `name_sessions` (a
+  switch, default false). The node ids are `sidebar` (`brand`, `sidebar-lists` with `spaces`
+  and `agents`, `sidebar-footer`) and `work` (`tabs`, `work-body` with `main-col` and `panel`,
+  `status`, `snapshot-watcher`, `session-names`). `main-col` contains `left-inset` (15px) and
+  `main-row`, and `main-row` contains `main` (the tab block) and `notes`. `panel` contains the
+  stack `panel-body` with `files` and `changes`.
+- `layouts/plex.svg`: the picture that Settings shows.
+- `themes/plex-dark.json` and `themes/plex-light.json`.
 - `keys.json`: `cmd-alt-a` opens the board, `cmd-alt-s` opens the snapshots, and in the
   section `layout:plex`, `cmd-shift-s` runs `layout.toggle:notes`.
-- The layout's own mods:
-  - `plex`: the empty 15px spacer. Its `fonts/` folder has `IBMPlexMono-Text.otf` and the
-    font's license, `OFL.txt`. Herdr loads fonts from a mod's `fonts/` folder at start.
-  - `plex-agents`: a modified copy of Herdr's `agents` mod. It runs
-    `hc label <address> herdr.seen=<turn>` for read and unread. Herdr shows an agent as done
-    while `herdr.seen` is lower than the terminal's `turn`.
-  - `plex-notes`: an `EditorState` for each tab, keyed by space id and tab id.
+- The mods of the layout:
+  - `plex`: the empty 15px spacer. The `fonts/` folder of `plex` contains `IBMPlexMono-Text.otf`
+    and the license of the font, `OFL.txt`. Herdr loads fonts from the `fonts/` folder of a mod
+    at start.
+  - `plex-agents`: a modified copy of Herdr's `agents` mod. To mark an agent read or unread,
+    `plex-agents` runs `hc label <address> herdr.seen=<turn>`. Herdr shows an agent as done
+    while `herdr.seen` is lower than the `turn` of the terminal.
+  - `plex-notes`: one `EditorState` for each tab, with the space id and the tab id as the key.
   - `plex-status`: a modified copy of Herdr's `workspace-status` mod. The button tooltips show
     the keys that `keys()` binds to `pane.split:right`, `pane.split:down`, `pane.zoom` and
     `pane.close`.
@@ -90,25 +102,30 @@ From left to right:
 
 ## Watch out
 
-- The layout needs every mod in its `mods/` folder. An installation that renames a mod (for a
-  name clash) must change the `mod` names in `plex.json`, the `mods/<name>/` paths in the mods
-  and the props, and the board's name in `plex-agents` and in the Board button props.
-- The fonts load at start: after the installation, the terminal font is right after a restart
-  of Herdr or the next look change.
-- `plex-notes` checks for a tab change with a timer every 80ms, because an `EditorState` must
-  be made outside `render`. The timer does not redraw unless the tab changed.
-- The agent board, snapshots and session names read undocumented Claude Code and Codex files.
-  See their recipes.
-- Tested on macOS only.
+- The layout uses every mod in its `mods/` folder. If an installation renames a mod because of
+  a name clash, the installation must also change the `mod` names in `plex.json`, the
+  `mods/<name>/` paths in the mods and the props, and the name of the board in `plex-agents`
+  and in the Board button props.
+- Herdr loads the fonts at start. After the installation, the terminals show the correct font
+  after a restart of Herdr or after the next look change.
+- `plex-notes` uses a timer that checks for a tab change every 80ms, because the mod must
+  create an `EditorState` outside `render`. The timer redraws the mod only when the tab
+  changed.
+- `agent-board`, `agent-snapshots` and `session-names` read undocumented Claude Code and Codex
+  files. The recipes of these mods give the details.
+- The author tested the layout only on macOS.
 
 ## Done when
 
 - `herdr-app check` passes for each folder in `mods/`.
-- `layout.switch {name: "plex"}` shows the layout with no `layout.error` file.
-- The terminals use IBM Plex Mono Text, and dark and light mode switch between the two themes.
-- With many tabs, the tab bar shows a second row.
-- Typing in "Search agents" filters the agents list. A click on a ring fills the dot.
-- The Notes button and `cmd-shift-s` show and hide the notes panel. A note written in one tab
-  shows again after a switch to another tab and back.
-- The status bar shows the focused pane, and Split right splits it.
-- With "Name Claude sessions after tabs" off, renaming a tab types nothing into its session.
+- `layout.switch {name: "plex"}` shows the layout, and no `layout.error` file exists.
+- The terminals use IBM Plex Mono Text. In dark mode, the layout shows the `plex-dark` theme.
+  In light mode, the layout shows the `plex-light` theme.
+- When there are many tabs, the tab bar shows a second row.
+- Text in the "Search agents" field filters the agents list. A click on the ring of an idle
+  agent changes the ring to a filled dot.
+- The Notes button and `cmd-shift-s` show and hide the notes panel. If the person writes a
+  note in one tab, switches to another tab and comes back, the editor shows the note again.
+- The status bar shows the focused pane. The Split right button splits the focused pane.
+- If the option "Name Claude sessions after tabs" is off, a tab rename types no text into the
+  session of that tab.
