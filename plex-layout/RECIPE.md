@@ -62,7 +62,9 @@ From left to right:
   shows a ring.
 - **Notes**: each tab has its own note. The editor saves each change in the `localStorage` of
   the mod. When the person comes back to a tab, the editor shows the note of that tab again.
-  `cmd-shift-s` shows or hides the notes panel.
+  `cmd-shift-s` shows or hides the notes panel. If `agent-snapshots` restores an archived tab,
+  the notes panel takes the tab's old note from the shared key `notes.carry` and shows it in
+  the new tab.
 - **The board**: `cmd-alt-a`, the Board button and the board button in the agents list open
   the agent board. The recipe of `agent-board` describes the agent board.
 - **Snapshots**: `cmd-alt-s` opens the snapshots. A 0px watcher block saves a snapshot after

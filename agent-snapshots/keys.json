@@ -1,5 +1,7 @@
 {
   "global": {
-    "cmd-alt-s": "mod.open:agent-snapshots"
+    "cmd-alt-s": "mod.open:agent-snapshots",
+    "cmd-alt-w": "agent-snapshots.archive",
+    "cmd-alt-r": "agent-snapshots.archived"
   }
 }

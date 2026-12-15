@@ -6,6 +6,9 @@
   herdr-snapshot show [FILE]              print what a snapshot contains
   herdr-snapshot restore [FILE]           print the restore plan (changes nothing)
   herdr-snapshot restore [FILE] --apply   carry out the plan
+  herdr-snapshot archive TAB [--meta JSON]   record a tab in the archive, then close it
+  herdr-snapshot archived [--json]        list the archived tabs, newest first
+  herdr-snapshot unarchive ID [--forget]  open an archived tab again (or only delete it)
 
 FILE defaults to the newest snapshot. It can be a path, a file name in the snapshot
 folder, or a number from `list` (1 = newest).
@@ -22,6 +25,12 @@ What restore does:
   - Terminals that already run their agent, and other programs (servers, editors), are
     left alone. Other programs are listed so you can start them yourself.
 
+Archive: `archive` records a tab (its name, space, splits, each pane's folder and agent
+session, the agent's title and last message, and the tab's note from the Plex notes panel) in
+the archive file, and then closes the tab, which ends its terminals. `unarchive` creates the
+tab again at the end of its space (the space too, if it is gone), resumes its agents, and
+removes the entry. `unarchive --forget` removes the entry without opening it.
+
 Works with Python 3.9 and the standard library only.
 """
 import glob
@@ -37,6 +46,9 @@ import time
 HOME = os.path.expanduser("~")
 SNAP_DIR = os.environ.get("HERDR_SNAPSHOT_DIR", os.path.join(HOME, ".local/share/herdr-snapshots"))
 KEEP = int(os.environ.get("HERDR_SNAPSHOT_KEEP", "200"))
+ARCHIVE = os.environ.get("HERDR_ARCHIVE_FILE", os.path.join(HOME, ".local/share/herdr-archive/archive.json"))
+NOTES = os.path.join(HOME, ".config/herdr-app/data/plex-notes/store.json")
+CLAUDE_PROJECTS = os.path.join(HOME, ".claude/projects")
 CLAUDE_SESSIONS = os.path.join(HOME, ".claude/sessions")
 CODEX_STATE = os.path.join(HOME, ".codex/state_5.sqlite")
 SHELLS = {"zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "nu", "xonsh", "pwsh"}
@@ -503,7 +515,7 @@ def build_tab(plan, snap, sp_name, tab, index, space_ref, new_space_args=None):
             hc_send(term, resume_command(agent))
         elif t.get("cwd") and not agent:
             hc_send(term, "cd %s" % shlex.quote(t["cwd"]))
-        if t.get("program"):
+        if t.get("program") and not t.get("agent"):
             plan.notes.append("%s: %s ran `%s`; start it again yourself" % (
                 label, term, " ".join(t["program"]["argv"])))
         if t.get("pinned"):
@@ -521,6 +533,7 @@ def build_tab(plan, snap, sp_name, tab, index, space_ref, new_space_args=None):
                 a["folder"] = args["folder"]
             res = app_do("space.new", a)
             space_ref["id"] = res.get("space")
+            state["tab"] = res.get("tab")
             if tab.get("name"):
                 app_do("tab.rename", {"id": res.get("tab"), "name": tab["name"]})
         else:
@@ -529,6 +542,7 @@ def build_tab(plan, snap, sp_name, tab, index, space_ref, new_space_args=None):
             if tab.get("name"):
                 a["name"] = tab["name"]
             res = app_do("tab.new", a)
+            state["tab"] = res.get("tab")
             try:
                 app_do("tab.move", {"id": res.get("tab"), "index": index + 1})
             except RuntimeError:
@@ -568,6 +582,7 @@ def build_tab(plan, snap, sp_name, tab, index, space_ref, new_space_args=None):
             split_steps(kid)
 
     split_steps(tab["root"])
+    return state
 
 
 def fill_lost_agents(path, snap, depth=200):
@@ -624,14 +639,8 @@ def fix_duplicate_guesses(path, snap, depth=200):
                     break
 
 
-def cmd_restore(arg, apply):
-    path = resolve(arg)
-    snap = load(path)
-    fill_lost_agents(path, snap)
-    fix_duplicate_guesses(path, snap)
-    cur, live = current_state()
-    plan = Plan()
-    # Sessions that already run somewhere are taken: no shell resumes them a second time.
+def claim_running(plan, live):
+    """Sessions that already run somewhere are taken: no shell resumes them a second time."""
     for address, t in live.items():
         fg = t.get("foreground")
         kind = program_kind(fg)
@@ -652,6 +661,16 @@ def cmd_restore(arg, apply):
         where = (t.get("labels") or {}).get("where") or address
         for sid in ids - {None}:
             plan.claimed.setdefault((kind, sid), "%s (running in %s)" % (where, address))
+
+
+def cmd_restore(arg, apply):
+    path = resolve(arg)
+    snap = load(path)
+    fill_lost_agents(path, snap)
+    fix_duplicate_guesses(path, snap)
+    cur, live = current_state()
+    plan = Plan()
+    claim_running(plan, live)
     used_spaces, used_tabs = set(), set()
     for sp in snap["layout"]["spaces"]:
         sp_name = sp.get("name") or "(unnamed space)"
@@ -716,6 +735,153 @@ def cmd_restore(arg, apply):
         sys.exit(1)
 
 
+# ---------------------------------------------------------------- archive
+
+def read_archive():
+    try:
+        with open(ARCHIVE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"version": 1, "tabs": []}
+
+
+def write_archive(data):
+    os.makedirs(os.path.dirname(ARCHIVE), exist_ok=True)
+    tmp = ARCHIVE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, ARCHIVE)
+
+
+def transcript_facts(agent):
+    """The title and the last message of a Claude Code session, from the end of its transcript."""
+    if not agent or agent.get("kind") != "claude" or not agent.get("session_id"):
+        return None, None
+    paths = glob.glob(os.path.join(CLAUDE_PROJECTS, "*", agent["session_id"] + ".jsonl"))
+    if not paths:
+        return None, None
+    title = said = None
+    try:
+        with open(max(paths, key=os.path.getmtime), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400000))
+            lines = f.read().decode("utf-8", "replace").splitlines()[1:]
+    except OSError:
+        return None, None
+    for line in lines:
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("type") == "ai-title":
+            title = d.get("aiTitle") or title
+        elif d.get("type") == "custom-title" and not title:
+            title = d.get("customTitle")
+        elif d.get("type") == "assistant" and not d.get("isSidechain"):
+            for c in (d.get("message") or {}).get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "text" and c.get("text", "").strip():
+                    said = " ".join(c["text"].split())[:400]
+    return title, said
+
+
+def tab_note(space_id, tab_id):
+    """The tab's note in the Plex notes panel (plex-notes), if any."""
+    try:
+        with open(NOTES) as f:
+            store = json.load(f)
+    except (OSError, ValueError):
+        return None
+    note = store.get("note:" + json.dumps([space_id, tab_id], separators=(",", ":")))
+    return note if note and note.strip() else None
+
+
+def cmd_archive(tab_id, meta):
+    snap = collect()
+    space = tab = index = None
+    for sp in (snap["layout"] or {}).get("spaces", []):
+        for i, tb in enumerate(sp.get("tabs", [])):
+            if tb.get("id") == tab_id:
+                space, tab, index = sp, tb, i
+    if not tab:
+        die("no tab %s on this computer" % tab_id)
+    if space.get("machine"):
+        die("tabs on other machines can't be archived yet")
+    terms = {}
+    agents = []
+    for leaf in leaves(tab["root"]):
+        addr = (leaf.get("content") or {}).get("terminal")
+        if addr and addr in snap["terminals"]:
+            terms[addr] = snap["terminals"][addr]
+            if terms[addr].get("agent"):
+                agents.append(terms[addr]["agent"])
+    title, said = transcript_facts(agents[0] if agents else None)
+    entry = {
+        "id": time.strftime("%Y%m%d-%H%M%S") + "-" + tab_id[-6:],
+        "archived_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "space": {"id": space["id"], "name": space.get("name"), "machine": space.get("machine")},
+        "tab": tab,
+        "label": tab_label(tab, index),
+        "terminals": terms,
+        "title": meta.get("title") or title,
+        "said": said,
+        "note": tab_note(space["id"], tab_id),
+    }
+    data = read_archive()
+    data["tabs"].insert(0, entry)
+    write_archive(data)
+    app_do("tab.close", {"id": tab_id, "confirmed": True})
+    print(json.dumps({"archived": entry["id"], "label": entry["label"], "space": entry["space"]["name"]}))
+
+
+def cmd_archived(as_json):
+    tabs = read_archive()["tabs"]
+    if as_json:
+        out = []
+        for e in tabs:
+            ts = list(e["terminals"].values())
+            out.append({"id": e["id"], "archived_at": e["archived_at"], "space": e["space"], "label": e["label"],
+                        "title": e.get("title"), "said": e.get("said"), "has_note": bool(e.get("note")),
+                        "folder": next((t.get("cwd") for t in ts if t.get("cwd")), None),
+                        "agents": [t["agent"]["kind"] for t in ts if t.get("agent")],
+                        "panes": len(leaves(e["tab"]["root"]))})
+        print(json.dumps({"file": ARCHIVE, "tabs": out}))
+        return
+    if not tabs:
+        print("no archived tabs (%s)" % ARCHIVE)
+    for e in tabs:
+        print("%s  %s / %s%s" % (e["id"], e["space"].get("name") or "?", e["label"],
+                                 "  - " + e["title"] if e.get("title") else ""))
+
+
+def cmd_unarchive(entry_id, forget):
+    data = read_archive()
+    entry = next((e for e in data["tabs"] if e["id"] == entry_id), None)
+    if not entry:
+        die("no archived tab %s" % entry_id)
+    if forget:
+        data["tabs"].remove(entry)
+        write_archive(data)
+        print(json.dumps({"forgot": entry_id}))
+        return
+    cur, live = current_state()
+    plan = Plan()
+    claim_running(plan, live)
+    sp = entry["space"]
+    cur_sp = match_space({"id": sp["id"], "name": sp.get("name"), "machine": sp.get("machine")}, cur["spaces"], set())
+    ref = {"id": cur_sp["id"] if cur_sp else None}
+    new_space = None if cur_sp else ({"name": sp["name"]} if sp.get("name") else {})
+    index = len(cur_sp["tabs"]) if cur_sp else 0
+    state = build_tab(plan, {"terminals": entry["terminals"]}, sp.get("name") or "(unnamed space)",
+                      entry["tab"], index, ref, new_space)
+    for desc, fn in plan.steps:
+        if fn:
+            fn()
+    data["tabs"].remove(entry)
+    write_archive(data)
+    print(json.dumps({"tab": state.get("tab"), "space": ref["id"], "note": entry.get("note"),
+                      "notes": plan.notes}))
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
@@ -731,6 +897,24 @@ def main(argv):
         cmd_show(pos[0] if pos else None)
     elif cmd == "restore":
         cmd_restore(pos[0] if pos else None, apply="--apply" in flags)
+    elif cmd == "archive":
+        if not pos:
+            die("archive needs a tab id")
+        meta = {}
+        if "--meta" in rest:
+            i = rest.index("--meta")
+            try:
+                meta = json.loads(rest[i + 1]) if i + 1 < len(rest) else {}
+            except ValueError:
+                meta = {}
+            pos = [a for a in pos if a != rest[i + 1]] if i + 1 < len(rest) else pos
+        cmd_archive(pos[0], meta)
+    elif cmd == "archived":
+        cmd_archived(as_json="--json" in flags)
+    elif cmd == "unarchive":
+        if not pos:
+            die("unarchive needs an archive id (see `archived`)")
+        cmd_unarchive(pos[0], forget="--forget" in flags)
     else:
         die("unknown command %s (try --help)" % cmd)
 

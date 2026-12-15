@@ -1,7 +1,9 @@
 {
   "global": {
     "cmd-alt-a": "mod.open:agent-board",
-    "cmd-alt-s": "mod.open:agent-snapshots"
+    "cmd-alt-s": "mod.open:agent-snapshots",
+    "cmd-alt-w": "agent-snapshots.archive",
+    "cmd-alt-r": "agent-snapshots.archived"
   },
   "layout:plex": {
     "cmd-shift-s": "layout.toggle:notes"

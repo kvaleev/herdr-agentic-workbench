@@ -1,8 +1,11 @@
 // plex-notes: a notes panel for the Plex layout. Each tab has its own note, saved as you type
 // (in this mod's localStorage) and shown again when you come back to the tab.
+// A tab that agent-snapshots restores from its archive gets its old note back: agent-snapshots
+// puts it in the shared key "notes.carry" ({"note:[space,tab]": text}), and this mod moves it
+// into its storage.
 import { View, div } from "gpui-kit";
 import { EditorState, Editor } from "gpui-base";
-import { spaces, theme, settings } from "herdr";
+import { spaces, theme, settings, shared, setShared } from "herdr";
 
 function current() {
   const space = spaces().find(s => s.active);
@@ -19,7 +22,20 @@ export default class Scratchpad extends View {
     cx.timer.every(80, cx => this.sync(cx));
   }
 
+  // Notes for restored tabs, from agent-snapshots.
+  takeCarried() {
+    const carry = shared("notes.carry");
+    if (!carry || typeof carry !== "object" || !Object.keys(carry).length) return;
+    for (const [storageKey, text] of Object.entries(carry)) {
+      if (!storageKey.startsWith("note:") || typeof text !== "string") continue;
+      localStorage.setItem(storageKey, text);
+      this.notes.get(storageKey.slice(5))?.set_value(text);
+    }
+    setShared("notes.carry", {});
+  }
+
   sync(cx) {
+    this.takeCarried();
     const tab = current();
     if (!tab || tab.key === this.key) return;
     if (!this.notes.has(tab.key)) {

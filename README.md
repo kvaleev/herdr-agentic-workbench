@@ -38,6 +38,9 @@ creates tabs and spaces that are gone.
 - The dialog lists the snapshots and shows the restore plan before anything changes.
   `cmd-alt-s` or "Snapshots" in the command palette opens it.
 - A restore resumes each conversation in one tab only.
+- Archive: `cmd-alt-w` ("Archive this tab") records the shown tab and closes it, so that its
+  agent stops. `cmd-alt-r` ("Archived tabs") lists the archived tabs. "Restore" opens a tab
+  again in the same folder, resumes the same conversation and brings back the tab's note.
 - The script also works from a shell: `herdr-snapshot list`, `restore`, `restore --apply`.
 
 Folder: [`agent-snapshots/`](agent-snapshots/) · Recipe: [`RECIPE.md`](agent-snapshots/RECIPE.md)
@@ -122,7 +125,9 @@ following:
   Claude Code files in `~/.claude/` and the Codex database `~/.codex/state_5.sqlite`, and it
   writes a cache to `~/.cache/herdr-board/`. The script sends nothing over the network.
 - `agent-snapshots` runs its `herdr-snapshot` script, which writes snapshots to
-  `~/.local/share/herdr-snapshots/` and keeps the newest 200. A restore runs Herdr commands and
+  `~/.local/share/herdr-snapshots/` and keeps the newest 200. The archive is
+  `~/.local/share/herdr-archive/archive.json`. Archiving a tab closes it, which ends its
+  terminals. A restore runs Herdr commands and
   types `claude --resume <id>` or `codex resume <id>` into terminals that show a plain shell.
 - `session-names` types `/rename <tab name>` into Claude Code sessions. It types only into an
   idle session with an empty prompt.
