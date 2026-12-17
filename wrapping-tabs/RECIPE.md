@@ -31,7 +31,8 @@ a button that shows and hides a panel.
 - A click on a tab selects the tab. A double-click on a tab renames it. A drag from one tab
   onto another tab moves the dragged tab to that place (`tab.move`). A right-click on a tab
   opens Herdr's tab menu.
-- The mouse wheel or a touchpad swipe over the bar selects the previous or next tab.
+- If the props have `"wheel_switch": true`, the mouse wheel or a touchpad swipe over the bar
+  selects the previous or next tab. Otherwise, scrolling over the bar does nothing.
 - A click on "+" opens Herdr's new-tab menu (`new-menu`).
 - A click on "Files" or "Changes" shows the side panel with that view or hides the side
   panel. The mod remembers the panel for each space. The shipped `tabs` mod does the same.
@@ -48,6 +49,7 @@ a button that shows and hides a panel.
 - The props are all optional:
   ```json
   { "bar": "tabs",
+    "wheel_switch": false,
     "buttons": [
       { "label": "Board", "icon": "mods/agent-board/board.svg", "command": "mod.open",
         "args": { "name": "agent-board" }, "tip": "Agent board" },

@@ -4,6 +4,8 @@
 //
 // Props (all optional):
 //   bar      the id of this mod's layout block, resized to fit the rows (default "tabs")
+//   wheel_switch  true: the mouse wheel or a touchpad swipe over the bar selects the previous
+//            or next tab (default false: scrolling over the bar does nothing)
 //   buttons  extra buttons before Files and Changes, each one of:
 //            { "label": "Board", "icon": "mods/agent-board/board.svg", "command": "mod.open",
 //              "args": { "name": "agent-board" }, "tip": "Agent board" }
@@ -170,7 +172,7 @@ export default class Tabs extends View {
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_start().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
-      .on_scroll_wheel(e => this.wheel(e))
+      .when(p.wheel_switch === true, el => el.on_scroll_wheel(e => this.wheel(e)))
       .child(h_flex().id("tab-rows").flex_1().min_w(0).flex_wrap().content_start().items_center().gap_x(3).gap_y(PAD_Y).py(PAD_Y)
         .on_size_change((size) => fit(size))
         .children(shown.map(item)))
