@@ -9,7 +9,7 @@
 // while the board is open.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, panes, exec, appHome, props, closeOverlay, run, theme, checking, layout, window, settings } from "herdr";
+import { agents, terminals, spaces, panes, exec, appHome, props, closeOverlay, run, theme, checking, layout, window, settings, shared } from "herdr";
 
 const REFRESH_MS = 4000;
 const LABEL_W = 170;      // the space name at the start of each row
@@ -182,6 +182,8 @@ export default class Board extends View {
 
   cardBody(c, t, color, quiet, icon, chip) {
     const i = c.info, steps = i.steps;
+    // The login the agent uses, if the agent-profiles mod is installed.
+    const login = shared("agent-profiles.badges")?.[c.address];
     return v_flex().flex_1().min_w(0).gap(5).pl(9).pr(10).py(9)
       // Top line: status dot, pin, program, tab / branch, age
       .child(h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim).min_w(0)
@@ -195,10 +197,12 @@ export default class Board extends View {
         .when(!(c.branch || c.folder), (el) => el.child(div().flex_1()))
         .child(div().flex_none().child(ago(c.changed))))
       // State word (columns view only: in lanes the column says it) and chips
-      .when(this.view === "columns" || Boolean(c.app || i.kind || i.pr), (el) => el.child(h_flex().gap(6).items_center()
+      .when(this.view === "columns" || Boolean(c.app || i.kind || i.pr || login), (el) => el.child(h_flex().gap(6).items_center()
         .when(this.view === "columns", (el) => el.child(div().text_size(12).font_semibold()
           .text_color(quiet ? t.dim : color).child(WORD[c.status])))
         .when(Boolean(c.app || i.kind), (el) => el.child(chip(`app-${c.address}`, c.program?.name ?? i.kind, t.muted)))
+        .when(Boolean(login), (el) => el.child(div().id(`login-${c.address}`).flex_none().text_size(11)
+          .text_color(login.color ?? (login.name === "?" ? t.muted : t.dim)).tooltip(login.tip).child(login.name)))
         .when(Boolean(i.pr), (el) => el.child(chip(`pr-${c.address}`, `PR #${i.pr.number}`, t.foreground, null,
           () => openExternal(i.pr.url))))))
       // Title

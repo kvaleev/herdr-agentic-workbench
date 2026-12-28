@@ -5,8 +5,8 @@ agents. They help a person who runs many Claude Code and Codex agents at the sam
 
 ![The Plex layout with the agents list, wrapping tabs, notes and status bar](plex-layout/preview.png)
 
-The repository has four mods and one layout. Each mod works alone. The Plex layout uses all
-four. All screenshots show made-up projects and agents.
+The repository has five mods and one layout. The Plex layout uses all five. Each mod works
+alone, but `agent-profiles` needs the agent board or the Plex layout to show its badges. All screenshots show made-up projects and agents.
 
 ## Agent board
 
@@ -65,6 +65,14 @@ the same name. The mod types only into an idle session with an empty prompt.
 
 Folder: [`session-names/`](session-names/) · Recipe: [`RECIPE.md`](session-names/RECIPE.md)
 
+## Agent profiles
+
+This mod shows which login each session uses: for example a personal subscription, a work
+subscription, JetBrains Air or an API key. Start commands such as `claude-work` and `codex-api`
+start an agent with a chosen login. Sessions with different logins run at the same time.
+
+Folder: [`agent-profiles/`](agent-profiles/) · Recipe: [`RECIPE.md`](agent-profiles/RECIPE.md)
+
 ## Plex layout
 
 This layout is the complete window in the first screenshot. It uses the IBM Plex Mono font, a
@@ -76,6 +84,7 @@ dark theme and a light theme. It contains:
 - a notes panel with one note for each tab (`cmd-shift-s` shows and hides it),
 - a status bar with the focused pane's program, folder, branch and buttons,
 - the snapshots watcher,
+- a badge with the profile of each agent,
 - session names, which run only while the switch "Name Claude sessions after tabs" in
   Settings > Look is on.
 
@@ -84,7 +93,7 @@ Folder: [`plex-layout/`](plex-layout/) · Recipe: [`RECIPE.md`](plex-layout/RECI
 ## Folder structure
 
 Each folder has the same structure as a Herdr home (`~/.config/herdr-app`). Each folder also
-contains a `RECIPE.md` and a `preview.png`. The recipe is a description from which an agent
+contains a `RECIPE.md`, and each folder except `agent-profiles` contains a `preview.png`. The recipe is a description from which an agent
 can build the same thing in an empty folder.
 
 ## Installation
@@ -111,8 +120,8 @@ those keys to `~/.config/herdr-app/keys.json` by hand.
 ## Requirements
 
 - Herdr 0.1.21 or later, with herdr-core (`hc`) 0.1.23 or later.
-- `python3` (3.9 or later, standard library only) for `agent-board`, `agent-snapshots` and
-  `session-names`.
+- `python3` (3.9 or later, standard library only) for `agent-board`, `agent-snapshots`,
+  `agent-profiles` and `session-names`.
 - The mods are tested on macOS only. The code has paths for Linux and Windows, but nobody
   tested the mods on those systems.
 
@@ -131,6 +140,9 @@ following:
   types `claude --resume <id>` or `codex resume <id>` into terminals that show a plain shell.
 - `session-names` types `/rename <tab name>` into Claude Code sessions. It types only into an
   idle session with an empty prompt.
+- `agent-profiles` reads the environment of the running agents to find their configuration
+  folders. It does not save or print keys. Its start commands change the environment of the agent
+  that they start.
 - `plex-layout` contains all of the above. In this layout, `session-names` runs only while the
   switch "Name Claude sessions after tabs" in Settings > Look is on.
 
@@ -140,9 +152,9 @@ not work until somebody changes the script.
 
 ## Development
 
-The standalone mod folders are the source. `plex-layout/mods/` contains copies of the four
+The standalone mod folders are the source. `plex-layout/mods/` contains copies of the five
 mods, which `tools/sync.sh` makes. After a change to a mod, the developer runs `tools/sync.sh`,
-and then `herdr-app check` on each changed mod.
+and then `herdr-app check` on each changed mod. `python3 -m unittest discover tests` runs the tests.
 
 ## Preview screenshots
 

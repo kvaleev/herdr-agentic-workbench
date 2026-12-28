@@ -283,7 +283,7 @@ export default class Agents extends View {
     // Search narrows what shows; agent.next and agent.prev still go through every agent.
     const q = collapsed ? "" : (this.query ?? "").trim().toLowerCase();
     if (q) {
-      const matches = (a) => [a.title, a.tab_name, a.space_name, a.program?.name, a.app]
+      const matches = (a) => [a.title, a.tab_name, a.space_name, a.program?.name, a.app, shared("agent-profiles.badges")?.[a.address]?.name]
         .some((x) => (x ?? "").toLowerCase().includes(q));
       pinned.splice(0, pinned.length, ...pinned.filter(matches));
       rest.splice(0, rest.length, ...rest.filter(matches));
@@ -341,6 +341,14 @@ export default class Agents extends View {
     for (const a of list) {
       if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
     }
+
+    // The login each agent uses, from the agent-profiles mod.
+    const logins = shared("agent-profiles.badges") ?? {};
+    const loginBadge = (a) => {
+      const l = logins[a.address];
+      return div().id(`login-${a.address}`).flex_none().max_w(80).truncate().text_size(10.5)
+        .text_color(l.color ?? (l.name === "?" ? t.muted : t.dim)).tooltip(l.tip).child(l.name);
+    };
 
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
@@ -414,6 +422,7 @@ export default class Agents extends View {
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(a.space_name), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${a.space_name}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+        .when(Boolean(logins[a.address]), el => el.child(loginBadge(a)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))

@@ -23,7 +23,6 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
-CLAUDE_SESSIONS = os.path.join(HOME, ".claude", "sessions")
 # Herdr may start this script with a short PATH; look for hc where it is usually installed.
 os.environ["PATH"] = os.pathsep.join([os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
                                       os.environ.get("PATH", "/usr/bin:/bin")])
@@ -31,6 +30,35 @@ os.environ["PATH"] = os.pathsep.join([os.path.join(HOME, ".local/bin"), "/opt/ho
 # (<hc from="t7">...</hc>), and Claude Code then sends "/rename ..." to the model instead of
 # running it. Without these variables the text arrives as typed.
 PLAIN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("HC_")}
+
+
+def load_agent_profiles():
+    """The agent-profiles mod's script, if that mod is installed next to this one or in the
+    Herdr home. Without it, every agent is read from the default folders."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    app = os.environ.get("HERDR_APP_HOME", os.path.join(HOME, ".config", "herdr-app"))
+    for mods in (os.path.dirname(here), os.path.join(app, "mods")):
+        folder = os.path.join(mods, "agent-profiles")
+        if os.path.isfile(os.path.join(folder, "agent_profile.py")):
+            sys.dont_write_bytecode = True  # Herdr reloads a mod when a file in its folder changes
+            sys.path.insert(0, folder)
+            try:
+                import agent_profile
+                return agent_profile
+            except (ImportError, SyntaxError):
+                sys.path.remove(folder)
+    return None
+
+
+AP = load_agent_profiles()
+
+
+def config_folder(kind, fg):
+    """The configuration folder that a running agent uses."""
+    default = os.path.join(HOME, "." + kind)
+    if not AP or not (fg or {}).get("pid"):
+        return default
+    return AP.config_dir(kind, AP.process(fg["pid"])[1])
 
 
 def core_call(method, params=None):
@@ -63,9 +91,9 @@ def is_claude(fg):
     return any(os.path.basename(a) == "claude" for a in argv[:2])
 
 
-def session_name(pid):
+def session_name(fg):
     try:
-        with open(os.path.join(CLAUDE_SESSIONS, "%s.json" % pid)) as f:
+        with open(os.path.join(config_folder("claude", fg), "sessions", "%s.json" % fg.get("pid"))) as f:
             return json.load(f).get("name")
     except (OSError, ValueError):
         return None
@@ -128,6 +156,10 @@ def main(argv):
     listing = core_call("terminal.list", {})
     terms = {t["address"]: t for t in (listing["terminals"] if isinstance(listing, dict) else listing)}
 
+    if AP:
+        for t in terms.values():
+            t["foreground"] = AP.resolve(t.get("foreground"))
+
     plan = []
     for space in doc.get("spaces") or []:
         for tab in space.get("tabs") or []:
@@ -154,7 +186,7 @@ def main(argv):
                 # has looked (herdr.seen reaches the turn number). Only an unseen one is really "done".
                 if state == "done" and seen >= (t.get("turn") or 0):
                     state = "done-seen"
-                plan.append((address, space.get("name") or "", want, session_name(t["foreground"].get("pid")), state, raw_state,
+                plan.append((address, space.get("name") or "", want, session_name(t["foreground"]), state, raw_state,
                              t.get("turn") or 0))
 
     renamed = 0

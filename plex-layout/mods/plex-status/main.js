@@ -3,7 +3,7 @@
 // and close buttons. The Plex layout's panes have no header, so this is where those live.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, run, window, keys, home } from "herdr";
+import { spaces, agents, panes, theme, run, window, keys, home, shared } from "herdr";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -96,6 +96,8 @@ export default class PlexStatus extends View {
     const { pane: p, count } = this.pane();
     const name = p && (p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell");
     const pic = p && icon(p.program, 13, t.dim);
+    // The login the pane's agent uses, from the agent-profiles mod.
+    const login = p && shared("agent-profiles.badges")?.[p.terminal];
     const button = (id, glyph, tip, command, args) => div().id(id).p(3).rounded(4).flex_none().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
@@ -106,6 +108,8 @@ export default class PlexStatus extends View {
         .on_click(() => run("pane.focus", { pane: p.pane }))
         .when(Boolean(pic), (el) => el.child(pic))
         .child(div().flex_none().max_w(240).truncate().font_medium().text_color(t.foreground).child(name))
+        .when(Boolean(login), (el) => el.child(div().id("status-login").flex_none().text_size(10.5)
+          .text_color(login.color ?? (login.name === "?" ? t.muted : t.dim)).tooltip(login.tip).child(login.name)))
         .child(div().min_w(0).truncate().text_color(t.dim).child(folder(p.cwd)))
         .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
         .when(p.status === "blocked", (el) => el.child(div().flex_none().px(6).h(17).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))

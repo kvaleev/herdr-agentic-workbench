@@ -283,6 +283,17 @@
           }
         },
         {
+          "id": "agent-profiles",
+          "type": "block",
+          "size": {
+            "px": 0
+          },
+          "resizable": false,
+          "content": {
+            "mod": "agent-profiles"
+          }
+        },
+        {
           "id": "session-names",
           "type": "block",
           "size": {

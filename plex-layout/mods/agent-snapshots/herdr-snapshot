@@ -38,6 +38,7 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -48,12 +49,30 @@ SNAP_DIR = os.environ.get("HERDR_SNAPSHOT_DIR", os.path.join(HOME, ".local/share
 KEEP = int(os.environ.get("HERDR_SNAPSHOT_KEEP", "200"))
 ARCHIVE = os.environ.get("HERDR_ARCHIVE_FILE", os.path.join(HOME, ".local/share/herdr-archive/archive.json"))
 NOTES = os.path.join(HOME, ".config/herdr-app/data/plex-notes/store.json")
-CLAUDE_PROJECTS = os.path.join(HOME, ".claude/projects")
-CLAUDE_SESSIONS = os.path.join(HOME, ".claude/sessions")
-CODEX_STATE = os.path.join(HOME, ".codex/state_5.sqlite")
 SHELLS = {"zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "nu", "xonsh", "pwsh"}
 EXTRA_PATH = [os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
 os.environ["PATH"] = os.pathsep.join(EXTRA_PATH + [os.environ.get("PATH", "/usr/bin:/bin")])
+
+
+def load_agent_profiles():
+    """The agent-profiles mod's script, if that mod is installed next to this one or in the
+    Herdr home. Without it, every agent is read from the default folders."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    app = os.environ.get("HERDR_APP_HOME", os.path.join(HOME, ".config", "herdr-app"))
+    for mods in (os.path.dirname(here), os.path.join(app, "mods")):
+        folder = os.path.join(mods, "agent-profiles")
+        if os.path.isfile(os.path.join(folder, "agent_profile.py")):
+            sys.dont_write_bytecode = True  # Herdr reloads a mod when a file in its folder changes
+            sys.path.insert(0, folder)
+            try:
+                import agent_profile
+                return agent_profile
+            except (ImportError, SyntaxError):
+                sys.path.remove(folder)
+    return None
+
+
+AP = load_agent_profiles()
 
 
 def die(msg):
@@ -104,7 +123,68 @@ def hc_send(address, text):
         raise RuntimeError("hc send %s: %s" % (address, (p.stderr or p.stdout).strip()))
 
 
+def core_terminals():
+    """The terminals of herdr-core. For an agent behind Air, the foreground program is the
+    agent, without the arguments that Air adds (they contain a token)."""
+    listing = core_call("terminal.list", {})
+    terms = listing["terminals"] if isinstance(listing, dict) else listing
+    if AP:
+        for t in terms:
+            t["foreground"] = AP.resolve(t.get("foreground"))
+    return terms
+
+
 # ---------------------------------------------------------------- agent sessions
+
+
+def config_folder(kind, fg):
+    """The configuration folder that a running agent uses."""
+    default = os.path.join(HOME, "." + kind)
+    if not AP or not (fg or {}).get("pid"):
+        return default
+    return AP.config_dir(kind, AP.process(fg["pid"])[1])
+
+
+def add_login(agent, kind, fg):
+    """Adds the agent's folder and profile, so that a restore can use the same login."""
+    if not agent or not AP:
+        return agent
+    env = AP.process(fg["pid"])[1] if fg.get("pid") else None
+    folder = AP.config_dir(kind, env)
+    if folder != os.path.join(HOME, "." + kind):
+        agent["config_dir"] = folder
+    profiles = AP.read_profiles()
+    if profiles:
+        profile, reason = AP.identify(kind, env, bool(fg.get("air")), profiles)
+        if profile:
+            agent["profile"] = AP.command_of(profile)
+        elif agent.get("config_dir") or fg.get("air"):
+            agent["unknown_login"] = reason
+    return agent
+
+
+def login_problem(agent):
+    """Why a restore cannot start this agent with the login that it had, or None."""
+    name = agent.get("profile")
+    if name:
+        profile = AP.find(name) if AP else None
+        if not profile:
+            return "the profile %s does not exist" % name
+        if profile["dir"] != os.path.join(HOME, "." + agent["kind"]) and not shutil.which(name):
+            return "the start command %s is not installed" % name
+        return None
+    if agent.get("unknown_login") or agent.get("config_dir"):
+        return "its login is unknown"
+    return None
+
+
+def start_command(agent):
+    """`claude` or `codex`, or the start command of a profile with its own folder."""
+    name = agent.get("profile")
+    profile = AP.find(name) if AP and name else None
+    if profile and profile["dir"] != os.path.join(HOME, "." + agent["kind"]):
+        return name
+    return agent["kind"]
 
 def is_shell(fg):
     """True when the terminal shows its shell prompt (no program in the foreground)."""
@@ -152,7 +232,7 @@ def claude_flags(argv):
 
 
 def claude_session(fg):
-    path = os.path.join(CLAUDE_SESSIONS, "%s.json" % fg.get("pid"))
+    path = os.path.join(config_folder("claude", fg), "sessions", "%s.json" % fg.get("pid"))
     try:
         with open(path) as f:
             rec = json.load(f)
@@ -160,7 +240,9 @@ def claude_session(fg):
         rec = {}
     sid = rec.get("sessionId")
     guessed = False
-    if not sid:  # fall back to an explicit --resume ID on the command line
+    # Fall back to an explicit --resume ID on the command line. A forked session has a new ID:
+    # the one on its command line is the old conversation's.
+    if not sid and "--fork-session" not in fg.get("argv", []):
         argv = fg.get("argv", [])
         for i, a in enumerate(argv):
             if a in ("--resume", "-r") and i + 1 < len(argv):
@@ -174,9 +256,9 @@ def claude_session(fg):
             "name": rec.get("name"), "flags": claude_flags(agent_argv(fg)), "guessed": guessed}
 
 
-def codex_threads():
+def codex_threads(folder):
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % CODEX_STATE, uri=True, timeout=2)
+        con = sqlite3.connect("file:%s?mode=ro" % os.path.join(folder, "state_5.sqlite"), uri=True, timeout=2)
         rows = con.execute("select id, cwd, updated_at_ms from threads where archived = 0").fetchall()
         con.close()
         return rows
@@ -206,12 +288,14 @@ def codex_session(fg, claimed, threads, previous=None):
 
 
 def resume_command(agent):
+    if login_problem(agent):
+        return None
     cd = "cd %s" % shlex.quote(agent["cwd"]) if agent.get("cwd") else None
     if agent["kind"] == "claude":
-        cmd = " ".join(["claude"] + [shlex.quote(f) for f in agent.get("flags", [])]
+        cmd = " ".join([start_command(agent)] + [shlex.quote(f) for f in agent.get("flags", [])]
                        + ["--resume", shlex.quote(agent["session_id"])])
     elif agent["kind"] == "codex":
-        cmd = "codex resume " + shlex.quote(agent["session_id"]) if agent.get("session_id") else "codex resume --last"
+        cmd = start_command(agent) + " resume " + (shlex.quote(agent["session_id"]) if agent.get("session_id") else "--last")
     else:
         return None
     return "%s && %s" % (cd, cmd) if cd else cmd
@@ -221,9 +305,8 @@ def resume_command(agent):
 
 def collect():
     doc = core_call("doc.get", {"name": "herdr-app"})
-    listing = core_call("terminal.list", {})
-    terms = listing["terminals"] if isinstance(listing, dict) else listing
-    threads = codex_threads()
+    terms = core_terminals()
+    threads = {}  # Codex folder -> its conversations
     explicit_codex = set()
     for t in terms:
         fg = t.get("foreground") or {}
@@ -247,9 +330,12 @@ def collect():
         kind = program_kind(fg)
         agent = None
         if kind == "claude":
-            agent = claude_session(fg)
+            agent = add_login(claude_session(fg), kind, fg)
         elif kind == "codex":
-            agent = codex_session(fg, claimed, threads, previous.get(t["address"]))
+            folder = config_folder(kind, fg)
+            if folder not in threads:
+                threads[folder] = codex_threads(folder)
+            agent = add_login(codex_session(fg, claimed, threads[folder], previous.get(t["address"])), kind, fg)
             if agent.get("session_id"):
                 claimed.add(agent["session_id"])
         labels = t.get("labels") or {}
@@ -427,8 +513,7 @@ class Plan:
 
 def current_state():
     doc = core_call("doc.get", {"name": "herdr-app"})
-    listing = core_call("terminal.list", {})
-    terms = listing["terminals"] if isinstance(listing, dict) else listing
+    terms = core_terminals()
     return (doc or {}).get("value") or {"spaces": []}, {t["address"]: t for t in terms}
 
 
@@ -463,7 +548,7 @@ def match_tab(snap_tab, cur_space, used):
 
 def plan_resume(plan, address, agent, live, label):
     cmd = resume_command(agent)
-    if not cmd:
+    if not cmd and not login_problem(agent):
         return
     t = live.get(address)
     if not t:
@@ -475,6 +560,9 @@ def plan_resume(plan, address, agent, live, label):
         if kind != agent["kind"]:
             plan.notes.append("%s: %s runs %s, left alone" % (label, address, " ".join(fg.get("argv", []))))
         return  # the agent (or something else) is already running there
+    if not cmd:
+        plan.notes.append("%s: %s in %s was not resumed: %s" % (label, agent["kind"], address, login_problem(agent)))
+        return
     if not plan.claim(agent, label):
         return
     sid = agent.get("session_id") or "newest"
@@ -513,6 +601,8 @@ def build_tab(plan, snap, sp_name, tab, index, space_ref, new_space_args=None):
         agent = None if leaf["id"] in shared else t.get("agent")
         if agent and resume_command(agent):
             hc_send(term, resume_command(agent))
+        elif agent and login_problem(agent):
+            plan.notes.append("%s: %s in %s was not resumed: %s" % (label, agent["kind"], term, login_problem(agent)))
         elif t.get("cwd") and not agent:
             hc_send(term, "cd %s" % shlex.quote(t["cwd"]))
         if t.get("program") and not t.get("agent"):
@@ -757,7 +847,7 @@ def transcript_facts(agent):
     """The title and the last message of a Claude Code session, from the end of its transcript."""
     if not agent or agent.get("kind") != "claude" or not agent.get("session_id"):
         return None, None
-    paths = glob.glob(os.path.join(CLAUDE_PROJECTS, "*", agent["session_id"] + ".jsonl"))
+    paths = glob.glob(os.path.join(agent.get("config_dir") or os.path.join(HOME, ".claude"), "projects", "*", agent["session_id"] + ".jsonl"))
     if not paths:
         return None, None
     title = said = None

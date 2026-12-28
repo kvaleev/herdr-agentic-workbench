@@ -19,9 +19,6 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
-CLAUDE_SESSIONS = os.path.join(HOME, ".claude", "sessions")
-CLAUDE_PROJECTS = os.path.join(HOME, ".claude", "projects")
-CODEX_STATE = os.path.join(HOME, ".codex", "state_5.sqlite")
 CACHE = os.path.join(HOME, ".cache", "herdr-board", "cache.json")
 TAIL = 400_000
 VERSION = 3
@@ -30,6 +27,35 @@ SUB_RECENT_S = 30 * 60    # finished sub-agents counted as "recent"
 # Herdr may start this script with a short PATH; look for hc where it is usually installed.
 os.environ["PATH"] = os.pathsep.join([os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
                                       os.environ.get("PATH", "/usr/bin:/bin")])
+
+
+def load_agent_profiles():
+    """The agent-profiles mod's script, if that mod is installed next to this one or in the
+    Herdr home. Without it, every agent is read from the default folders."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    app = os.environ.get("HERDR_APP_HOME", os.path.join(HOME, ".config", "herdr-app"))
+    for mods in (os.path.dirname(here), os.path.join(app, "mods")):
+        folder = os.path.join(mods, "agent-profiles")
+        if os.path.isfile(os.path.join(folder, "agent_profile.py")):
+            sys.dont_write_bytecode = True  # Herdr reloads a mod when a file in its folder changes
+            sys.path.insert(0, folder)
+            try:
+                import agent_profile
+                return agent_profile
+            except (ImportError, SyntaxError):
+                sys.path.remove(folder)
+    return None
+
+
+AP = load_agent_profiles()
+
+
+def config_folder(kind, fg):
+    """The configuration folder that a running agent uses."""
+    default = os.path.join(HOME, "." + kind)
+    if not AP or not (fg or {}).get("pid"):
+        return default
+    return AP.config_dir(kind, AP.process(fg["pid"])[1])
 
 
 def core_terminals():
@@ -255,14 +281,15 @@ def claude_subagents(transcript, now):
     return {"running": running, "done": done} if running or done else None
 
 
-def claude_session(fg):
+def claude_session(fg, folder):
     try:
-        with open(os.path.join(CLAUDE_SESSIONS, "%s.json" % fg.get("pid"))) as f:
+        with open(os.path.join(folder, "sessions", "%s.json" % fg.get("pid"))) as f:
             rec = json.load(f)
     except (OSError, ValueError):
         rec = {}
     sid = rec.get("sessionId")
-    if not sid:
+    # A forked session has a new ID: the one on the command line is the old conversation's.
+    if not sid and "--fork-session" not in fg.get("argv", []):
         argv = fg.get("argv", [])
         for i, a in enumerate(argv):
             if a in ("--resume", "-r") and i + 1 < len(argv):
@@ -272,9 +299,9 @@ def claude_session(fg):
     return sid, rec.get("name")
 
 
-def codex_threads():
+def codex_threads(folder):
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % CODEX_STATE, uri=True, timeout=2)
+        con = sqlite3.connect("file:%s?mode=ro" % os.path.join(folder, "state_5.sqlite"), uri=True, timeout=2)
         rows = con.execute("select id, cwd, updated_at_ms, rollout_path, title, first_user_message, git_branch"
                            " from threads where archived = 0 order by updated_at_ms desc").fetchall()
         con.close()
@@ -318,11 +345,14 @@ def main():
         fresh[path] = {"key": key, "info": info}
         return info
 
-    threads = None
+    threads = {}  # Codex folder -> its conversations
     claimed = set()
     now = time.time()
     out = {}
     terms = [t for t in core_terminals() if t.get("state") == "live" and t.get("foreground")]
+    if AP:
+        for t in terms:
+            t["foreground"] = AP.resolve(t["foreground"])
     # Codex terminals with an explicit thread go first, so guesses skip those threads.
     terms.sort(key=lambda t: "resume" not in (t["foreground"].get("argv") or []))
     for t in terms:
@@ -333,24 +363,26 @@ def main():
         rec = {"kind": kind, "status_ms": t.get("status_ms"), "cwd": fg.get("cwd") or t.get("cwd"),
                "turn": t.get("turn")}
         if kind == "claude":
-            sid, name = claude_session(fg)
+            folder = config_folder(kind, fg)
+            sid, name = claude_session(fg, folder)
             rec["session"] = sid
             if sid:
-                paths = glob.glob(os.path.join(CLAUDE_PROJECTS, "*", sid + ".jsonl"))
+                paths = glob.glob(os.path.join(folder, "projects", "*", sid + ".jsonl"))
                 if paths:
                     transcript = max(paths, key=os.path.getmtime)
                     rec.update(cached(transcript, claude_info))
                     rec["subagents"] = claude_subagents(transcript, now)
         else:
-            if threads is None:
-                threads = codex_threads()
+            folder = config_folder(kind, fg)
+            if folder not in threads:
+                threads[folder] = codex_threads(folder)
             argv = fg.get("argv") or []
             sid = None
             if "resume" in argv:
                 sid = next((a for a in argv[argv.index("resume") + 1:] if not a.startswith("-")), None)
-            row = next((r for r in threads if r[0] == sid), None) if sid else None
+            row = next((r for r in threads[folder] if r[0] == sid), None) if sid else None
             if not row:
-                row = next((r for r in threads if r[1] == rec["cwd"] and r[0] not in claimed), None)
+                row = next((r for r in threads[folder] if r[1] == rec["cwd"] and r[0] not in claimed), None)
             if row:
                 claimed.add(row[0])
                 rec.update({"session": row[0], "title": one_line(row[4], 120) or None,
