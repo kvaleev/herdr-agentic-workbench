@@ -3,7 +3,7 @@
 # source: edit those, then run this before committing.
 set -eu
 cd "$(dirname "$0")/.."
-for m in agent-board agent-snapshots wrapping-tabs session-names agent-profiles; do
+for m in agent-board agent-snapshots wrapping-tabs session-names agent-profiles move-tab; do
   rm -rf "plex-layout/mods/$m"
   mkdir -p "plex-layout/mods/$m"
   # Copy the mod's files, leaving out caches and the type files Herdr writes.

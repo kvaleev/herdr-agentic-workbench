@@ -5,7 +5,7 @@ agents. They help a person who runs many Claude Code and Codex agents at the sam
 
 ![The Plex layout with the agents list, wrapping tabs, notes and status bar](plex-layout/preview.png)
 
-The repository has five mods and one layout. The Plex layout uses all five. Each mod works
+The repository has six mods and one layout. The Plex layout uses all six. Each mod works
 alone, but `agent-profiles` needs the agent board or the Plex layout to show its badges. All screenshots show made-up projects and agents.
 
 ## Agent board
@@ -73,6 +73,16 @@ start an agent with a chosen login. Sessions with different logins run at the sa
 
 Folder: [`agent-profiles/`](agent-profiles/) · Recipe: [`RECIPE.md`](agent-profiles/RECIPE.md)
 
+## Move tab
+
+![The dialog "Move tab to space"](move-tab/preview.png)
+
+This mod adds "Move tab to space…" to the command palette. The dialog lists the other spaces.
+After the person chooses a space, the shown tab moves there with its splits, and its terminals
+and agents keep running.
+
+Folder: [`move-tab/`](move-tab/) · Recipe: [`RECIPE.md`](move-tab/RECIPE.md)
+
 ## Plex layout
 
 This layout is the complete window in the first screenshot. It uses the IBM Plex Mono font, a
@@ -121,7 +131,7 @@ those keys to `~/.config/herdr-app/keys.json` by hand.
 
 - Herdr 0.1.21 or later, with herdr-core (`hc`) 0.1.23 or later.
 - `python3` (3.9 or later, standard library only) for `agent-board`, `agent-snapshots`,
-  `agent-profiles` and `session-names`.
+  `agent-profiles`, `session-names` and `move-tab`.
 - The mods are tested on macOS only. The code has paths for Linux and Windows, but nobody
   tested the mods on those systems.
 
@@ -143,6 +153,8 @@ following:
 - `agent-profiles` reads the environment of the running agents to find their configuration
   folders. It does not save or print keys. Its start commands change the environment of the agent
   that they start.
+- `move-tab` runs its `herdr-move-tab` script only when the person chooses a space. The script
+  changes the document in herdr-core that contains Herdr's spaces and tabs.
 - `plex-layout` contains all of the above. In this layout, `session-names` runs only while the
   switch "Name Claude sessions after tabs" in Settings > Look is on.
 
@@ -152,7 +164,7 @@ not work until somebody changes the script.
 
 ## Development
 
-The standalone mod folders are the source. `plex-layout/mods/` contains copies of the five
+The standalone mod folders are the source. `plex-layout/mods/` contains copies of the six
 mods, which `tools/sync.sh` makes. After a change to a mod, the developer runs `tools/sync.sh`,
 and then `herdr-app check` on each changed mod. `python3 -m unittest discover tests` runs the tests.
 

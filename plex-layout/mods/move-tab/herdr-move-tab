@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Move a Herdr tab, with its splits and running terminals, to another space.
+
+    herdr-move-tab <tab id> <space id> [--on <machine>]
+
+`herdr-app ls` lists the ids. Herdr's own tab.move only works inside one space. Herdr keeps its
+spaces and tabs in herdr-core's `herdr-app` document, so this script moves the tab there. Each
+write names the version that the script read. If something else changed the document in the
+meantime, herdr-core refuses the write, and the script reads the document again.
+"""
+import argparse
+import json
+import subprocess
+import sys
+
+DOC = "herdr-app"
+TRIES = 5
+
+
+class CoreError(Exception):
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.kind = kind
+
+
+def core_call(method, params):
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+    try:
+        p = subprocess.run(["hc", "connect", "--json"], input=req + "\n", capture_output=True,
+                           text=True, timeout=20)
+    except FileNotFoundError:
+        raise CoreError("missing", "hc not found on PATH")
+    except subprocess.TimeoutExpired:
+        raise CoreError("timeout", "herdr-core did not answer " + method)
+    for line in p.stdout.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("id") != 1:
+            continue
+        if "error" in msg:
+            err = msg["error"]
+            raise CoreError((err.get("data") or {}).get("kind"), err.get("message") or "error")
+        return msg["result"]
+    raise CoreError("no_answer", "no answer from herdr-core: " + p.stderr.strip()[:200])
+
+
+def move(doc, tab_id, space_id):
+    """Moves the tab in the document, in place, to the end of the space. Returns the tab."""
+    found = [(s, t) for s in doc["spaces"] for t in s["tabs"] if t["id"] == tab_id]
+    target = next((s for s in doc["spaces"] if s["id"] == space_id), None)
+    if not found:
+        raise ValueError("this tab is not there any more")
+    if target is None:
+        raise ValueError("this space is not there any more")
+    source, tab = found[0]
+    if source is target:
+        raise ValueError("the tab is in this space already")
+    source["tabs"].remove(tab)
+    target["tabs"].append(tab)
+    if not source["tabs"]:
+        # A space has one or more tabs: Herdr also closes a space with its last tab.
+        doc["spaces"].remove(source)
+    return tab
+
+
+def move_tab(tab_id, space_id, on=None, call=core_call):
+    where = {"on": on} if on else {}
+    for attempt in range(TRIES):
+        got = call("doc.get", dict(where, name=DOC))
+        doc = got.get("value")
+        if not isinstance(doc, dict) or not isinstance(doc.get("spaces"), list):
+            raise ValueError("Herdr's layout document has an unknown format")
+        tab = move(doc, tab_id, space_id)
+        try:
+            call("doc.set", dict(where, name=DOC, value=doc, version=got["version"]))
+            return tab
+        except CoreError as e:
+            if e.kind != "conflict" or attempt == TRIES - 1:
+                raise
+
+
+def relabel(tab_id, space_id):
+    """Herdr labels each terminal with its space. Keep the labels true after the move."""
+    p = subprocess.run(["hc", "ls", "--json", "--label", "herdr.tab=" + tab_id],
+                       capture_output=True, text=True, timeout=20, check=True)
+    for t in json.loads(p.stdout)["terminals"]:
+        subprocess.run(["hc", "label", t["address"], "herdr.space=" + space_id],
+                       capture_output=True, timeout=20, check=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("tab")
+    p.add_argument("space")
+    p.add_argument("--on", help="the machine of both spaces (default: this computer)")
+    a = p.parse_args()
+    local = lambda i: i[len(a.on) + 1:] if a.on and i.startswith(a.on + "/") else i
+    try:
+        move_tab(local(a.tab), local(a.space), a.on)
+    except (CoreError, ValueError) as e:
+        sys.exit("herdr-move-tab: %s" % e)
+    try:
+        relabel(local(a.tab), local(a.space))
+    except Exception as e:
+        print("herdr-move-tab: the tab moved, but its labels did not change: %s" % e, file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

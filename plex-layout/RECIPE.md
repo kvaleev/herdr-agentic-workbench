@@ -72,6 +72,8 @@ From left to right:
   the agent board. The recipe of `agent-board` describes the agent board.
 - **Snapshots**: `cmd-alt-s` opens the snapshots. A 0px watcher block saves a snapshot after
   each change. The recipe of `agent-snapshots` describes the snapshots.
+- **Move tab**: "Move tab to space…" in the command palette moves the shown tab to another
+  space. The note of the tab moves too. The recipe of `move-tab` describes the dialog.
 - **Session names**: a 0px block runs `session-names` only while the layout option "Name
   Claude sessions after tabs" is on. The option is in Settings > Look, and its default value
   is off.
@@ -98,11 +100,13 @@ From left to right:
   - `plex-agents`: a modified copy of Herdr's `agents` mod. To mark an agent read or unread,
     `plex-agents` runs `hc label <address> herdr.seen=<turn>`. Herdr shows an agent as done
     while `herdr.seen` is lower than the `turn` of the terminal.
-  - `plex-notes`: one `EditorState` for each tab, with the space id and the tab id as the key.
+  - `plex-notes`: one `EditorState` for each tab, with the space id and the tab id as the key. If a
+    tab has no note under its key, `plex-notes` takes the note with the same tab id from the old
+    space.
   - `plex-status`: a modified copy of Herdr's `workspace-status` mod. The button tooltips show
     the keys that `keys()` binds to `pane.split:right`, `pane.split:down`, `pane.zoom` and
     `pane.close`.
-- Copies of `agent-board`, `agent-snapshots`, `wrapping-tabs` and `session-names` (props:
+- Copies of `agent-board`, `agent-snapshots`, `wrapping-tabs`, `move-tab` and `session-names` (props:
   `{"option": "name_sessions"}`).
 - Herdr's shipped mods: `workspace-chrome`, `spaces`, `files`, `changes`, `menu`, `new-menu`.
 

@@ -3,6 +3,7 @@
 // A tab that agent-snapshots restores from its archive gets its old note back: agent-snapshots
 // puts it in the shared key "notes.carry" ({"note:[space,tab]": text}), and this mod moves it
 // into its storage.
+// A tab that moved to another space keeps its id, so its note moves to the new key.
 import { View, div } from "gpui-kit";
 import { EditorState, Editor } from "gpui-base";
 import { spaces, theme, settings, shared, setShared } from "herdr";
@@ -10,7 +11,7 @@ import { spaces, theme, settings, shared, setShared } from "herdr";
 function current() {
   const space = spaces().find(s => s.active);
   const tab = space?.tabs.find(t => t.active);
-  return tab ? { key: JSON.stringify([space.id, tab.id]), name: tab.name } : null;
+  return tab ? { key: JSON.stringify([space.id, tab.id]), id: tab.id } : null;
 }
 
 export default class Scratchpad extends View {
@@ -34,11 +35,28 @@ export default class Scratchpad extends View {
     setShared("notes.carry", {});
   }
 
+  // The note of this tab from the space that it was in before, if it moved.
+  takeMoved(tab) {
+    const old = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith("note:") || k === `note:${tab.key}`) continue;
+      try { if (JSON.parse(k.slice(5))[1] === tab.id) old.push(k); } catch {}
+    }
+    for (const k of old) {
+      const text = this.notes.get(k.slice(5))?.value() ?? localStorage.getItem(k);
+      if (text && !localStorage.getItem(`note:${tab.key}`)) localStorage.setItem(`note:${tab.key}`, text);
+      this.notes.delete(k.slice(5));
+      localStorage.removeItem(k);
+    }
+  }
+
   sync(cx) {
     this.takeCarried();
     const tab = current();
     if (!tab || tab.key === this.key) return;
     if (!this.notes.has(tab.key)) {
+      this.takeMoved(tab);
       const storageKey = `note:${tab.key}`;
       const state = EditorState.new({
         language: "text", value: localStorage.getItem(storageKey) ?? "",
