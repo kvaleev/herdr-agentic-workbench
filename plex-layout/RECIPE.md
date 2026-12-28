@@ -27,9 +27,12 @@ From left to right:
   - An empty column, 15px wide, and then the panes of the shown tab. The panes have the
     terminal background, no border, no corner radius and 8px between them. A tab with one pane
     has the same frame. The terminals have 12px of padding at the left and right.
-  - The notes panel, 340px wide (at least 220px), with a 1px `border` line between the notes
-    panel and the panes. The notes panel has a 30px header with "Notes" and "Saved per tab",
-    and an editor under the header.
+  - A side area, 340px wide (at least 15px). The person drags its left edge to change its width.
+    The edge has an `accent` line only while the pointer is over it. The side area shows the
+    notes panel, or an empty margin while the notes panel is hidden. Both have the same width,
+    so the panes do not move when the person shows or hides the notes.
+  - The notes panel has a 1px `border` line at the left, a 30px header with "Notes" and "Saved
+    per tab", and an editor under the header.
   - The Files and Changes panel, 368px wide (280 to 900px). The panel is hidden until the
     person opens it.
   - The status bar (`plex-status`), 28px high. The status bar shows the program icon, the name
@@ -81,14 +84,15 @@ From left to right:
   switch, default false). The node ids are `sidebar` (`brand`, `sidebar-lists` with `spaces`
   and `agents`, `sidebar-footer`) and `work` (`tabs`, `work-body` with `main-col` and `panel`,
   `status`, `snapshot-watcher`, `session-names`). `main-col` contains `left-inset` (15px) and
-  `main-row`, and `main-row` contains `main` (the tab block) and `notes`. `panel` contains the
-  stack `panel-body` with `files` and `changes`.
+  `main-row`, and `main-row` contains `main` (the tab block) and `side`. `side` contains
+  `notes` and `margin`. `panel` contains the stack `panel-body` with `files` and `changes`.
 - `layouts/plex.svg`: the picture that Settings shows.
 - `themes/plex-dark.json` and `themes/plex-light.json`.
 - `keys.json`: `cmd-alt-a` opens the board, `cmd-alt-s` opens the snapshots, and in the
   section `layout:plex`, `cmd-shift-s` runs `layout.toggle:notes`.
 - The mods of the layout:
-  - `plex`: the empty 15px spacer. The `fonts/` folder of `plex` contains `IBMPlexMono-Text.otf`
+  - `plex`: the empty spacers. The left spacer has the props `notes` and `margin`: it shows the
+    node `margin` only while the node `notes` is hidden. The `fonts/` folder of `plex` contains `IBMPlexMono-Text.otf`
     and the license of the font, `OFL.txt`. Herdr loads fonts from the `fonts/` folder of a mod
     at start.
   - `plex-agents`: a modified copy of Herdr's `agents` mod. To mark an agent read or unread,
@@ -128,6 +132,8 @@ From left to right:
   agent changes the ring to a filled dot.
 - The Notes button and `cmd-shift-s` show and hide the notes panel. If the person writes a
   note in one tab, switches to another tab and comes back, the editor shows the note again.
+- A drag on the right edge of the panes changes their width, with the notes shown or hidden. The
+  width of the panes stays the same when the notes panel is shown or hidden.
 - The status bar shows the focused pane. The Split right button splits the focused pane.
 - If the option "Name Claude sessions after tabs" is off, a tab rename types no text into the
   session of that tab.

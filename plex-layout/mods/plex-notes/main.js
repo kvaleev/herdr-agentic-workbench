@@ -61,6 +61,7 @@ export default class Scratchpad extends View {
     const t = theme(), tab = current();
     const state = tab && this.notes.get(tab.key);
     return div().size_full().flex().flex_col().min_w(0).min_h(0).bg(t.background).text_color(t.foreground)
+      .border_l(1).border_color(t.border)
       .child(div().h(30).flex_none().px(12).flex().items_center().border_b(1).border_color(t.border)
         .text_size(12).child("Notes").child(div().flex_1())
         .child(div().text_size(10).text_color(t.muted).child("Saved per tab")))

@@ -138,7 +138,11 @@
                         "weight": 1
                       },
                       "content": {
-                        "mod": "plex"
+                        "mod": "plex",
+                        "props": {
+                          "notes": "notes",
+                          "margin": "margin"
+                        }
                       }
                     }
                   ]
@@ -175,20 +179,43 @@
                       }
                     },
                     {
-                      "id": "notes",
-                      "type": "block",
+                      "id": "side",
+                      "type": "row",
+                      "gap": 0,
+                      "resizable": false,
                       "size": {
                         "px": 340
                       },
-                      "content": {
-                        "mod": "plex-notes"
-                      },
-                      "min": 220
+                      "min": 15,
+                      "children": [
+                        {
+                          "id": "notes",
+                          "type": "block",
+                          "size": {
+                            "weight": 1
+                          },
+                          "content": {
+                            "mod": "plex-notes"
+                          }
+                        },
+                        {
+                          "id": "margin",
+                          "type": "block",
+                          "size": {
+                            "weight": 1
+                          },
+                          "content": {
+                            "mod": "plex"
+                          },
+                          "hidden": true
+                        }
+                      ]
                     }
                   ],
                   "divider": {
                     "width": 1,
-                    "color": "border"
+                    "color": "#00000000",
+                    "hover": "accent"
                   }
                 }
               ]
