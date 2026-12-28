@@ -11,6 +11,10 @@ licensed under the Apache License, Version 2.0:
   read and unread toggle, agent board button, row labels.
 - plex-layout/mods/plex-status/main.js, from Herdr's `workspace-status` mod. Changed: the
   focused pane's details and pane buttons.
+- plex-layout/mods/plex-spaces/main.js, from Herdr's `spaces` mod. Changed: a chosen icon for
+  each space, another right-click menu.
+- plex-layout/mods/plex-space-menu/main.js, from Herdr's `menu` mod. Changed: only the menu of a
+  space, with "Icon and color".
 - plex-layout/layouts/plex.json, from Herdr's `main` layout. Changed: structure, look and mods.
 
 This product contains the IBM Plex Mono font (plex-layout/mods/plex/fonts/), Copyright 2017

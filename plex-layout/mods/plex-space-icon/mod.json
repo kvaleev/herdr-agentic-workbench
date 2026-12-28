@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Space icon and color",
+  "overlay": { "kind": "dialog", "width": 420, "height": 350 },
+  "palette": [
+    {
+      "title": "Space icon and color…",
+      "command": "mod.open",
+      "args": { "name": "plex-space-icon" },
+      "words": "emoji letter avatar colour change"
+    }
+  ]
+}

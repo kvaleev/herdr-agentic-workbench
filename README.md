@@ -90,6 +90,8 @@ dark theme and a light theme. It contains:
 
 - an agents list with a search field, where a click on an agent's ring or dot marks it unread
   or read,
+- a spaces list where the person can choose the icon (an emoji or letters) and the color of each
+  space,
 - the wrapping tab bar with "Board" and "Notes" buttons,
 - a notes panel with one note for each tab (`cmd-shift-s` shows and hides it),
 - a status bar with the focused pane's program, folder, branch and buttons,

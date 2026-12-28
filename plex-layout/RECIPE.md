@@ -17,7 +17,7 @@ From left to right:
   its right. The sidebar contains:
   - Herdr's brand bar (`workspace-chrome`), 46px high. A drag on the brand bar moves the
     window.
-  - The spaces list (`spaces`) and the agents list (`plex-agents`). The two lists have equal
+  - The spaces list (`plex-spaces`) and the agents list (`plex-agents`). The two lists have equal
     heights, and each list is at least 90px high.
   - Herdr's sidebar footer (`workspace-chrome` with `footer: true`), 69px high.
 - **Work area**:
@@ -74,6 +74,10 @@ From left to right:
   each change. The recipe of `agent-snapshots` describes the snapshots.
 - **Move tab**: "Move tab to space…" in the command palette moves the shown tab to another
   space. The note of the tab moves too. The recipe of `move-tab` describes the dialog.
+- **Space icon and color**: "Icon and color" in the right-click menu of a space, or "Space icon
+  and color…" in the command palette, opens a dialog. The person types an emoji or one or two
+  letters, or clicks an emoji, and chooses one of 12 colors or types `#rrggbb`. Each change
+  applies at once. "Automatic" goes back to the icon or the color that Herdr chooses.
 - **Session names**: a 0px block runs `session-names` only while the layout option "Name
   Claude sessions after tabs" is on. The option is in Settings > Look, and its default value
   is off.
@@ -100,6 +104,12 @@ From left to right:
   - `plex-agents`: a modified copy of Herdr's `agents` mod. To mark an agent read or unread,
     `plex-agents` runs `hc label <address> herdr.seen=<turn>`. Herdr shows an agent as done
     while `herdr.seen` is lower than the `turn` of the terminal.
+  - `plex-spaces`: a modified copy of Herdr's `spaces` mod. It draws the icon from the shared key
+    `space.icons` (`{"<space id>": "<icon>"}`). Without an icon there, it draws the first letter or
+    emoji of the name, as Herdr does. A right-click opens `plex-space-menu`.
+  - `plex-space-menu`: a modified copy of Herdr's `menu` mod with only the menu of a space.
+  - `plex-space-icon`: the dialog. It writes `space.icons` and Herdr's own shared key
+    `space.colors`. Herdr's "Go to…" list also uses the color, but it does not use the icon.
   - `plex-notes`: one `EditorState` for each tab, with the space id and the tab id as the key. If a
     tab has no note under its key, `plex-notes` takes the note with the same tab id from the old
     space.
@@ -108,7 +118,7 @@ From left to right:
     `pane.close`.
 - Copies of `agent-board`, `agent-snapshots`, `wrapping-tabs`, `move-tab` and `session-names` (props:
   `{"option": "name_sessions"}`).
-- Herdr's shipped mods: `workspace-chrome`, `spaces`, `files`, `changes`, `menu`, `new-menu`.
+- Herdr's shipped mods: `workspace-chrome`, `files`, `changes`, `menu`, `new-menu`.
 
 ## Watch out
 
