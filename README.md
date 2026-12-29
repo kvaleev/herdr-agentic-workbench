@@ -71,7 +71,8 @@ This mod shows which login each session uses: for example a personal subscriptio
 subscription, JetBrains Air or an API key. Start commands such as `claude-work` and `codex-api`
 start an agent with a chosen login. Sessions with different logins run at the same time.
 
-Folder: [`agent-profiles/`](agent-profiles/) · Recipe: [`RECIPE.md`](agent-profiles/RECIPE.md)
+Folder: [`agent-profiles/`](agent-profiles/) · Recipe: [`RECIPE.md`](agent-profiles/RECIPE.md) ·
+[Add a profile](agent-profiles/RECIPE.md#add-a-profile)
 
 ## Move tab
 

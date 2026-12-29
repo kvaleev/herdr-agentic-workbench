@@ -49,6 +49,56 @@ python3 agent_profile.py list
 Codex, it copies `config.toml` once, without the Air provider. The copied files can contain
 secrets of MCP servers. Only the user can read them.
 
+## Add a profile
+
+These steps are for the person who uses the mod. The example adds a second Claude Code login with
+the name `client`. If the profile is already in `python3 agent_profile.py list`, start with step 3.
+
+1. Open `~/.config/agent-profiles/profiles.json` and add an entry to the list `profiles`. Put a
+   comma between the entries.
+
+   ```json
+   { "tool": "claude", "name": "client", "dir": "~/.claude-client", "type": "subscription" }
+   ```
+
+   - `tool` is `claude` or `codex`.
+   - `name` can contain letters, digits, `-` and `_`. The start command is `<tool>-<name>`.
+   - `dir` is a folder that no other profile uses.
+   - `type` is `subscription`, `api` or `air`.
+   - `color` is optional, for example `"color": "#c98a3c"`.
+
+2. Write the start command:
+
+   ```sh
+   cd ~/.config/herdr-app/mods/agent-profiles
+   python3 agent_profile.py install
+   ```
+
+3. Make the folder of the profile, in the same folder as step 2:
+
+   ```sh
+   python3 agent_profile.py setup claude-client
+   ```
+
+4. Log in. This step depends on the tool and the type:
+
+   | Profile | Login |
+   |---|---|
+   | Claude Code, `subscription` | Start `claude-client` and log in when Claude Code asks. |
+   | Claude Code, `api` | Run the `security` command that `setup` prints. It asks for the key and saves it in the macOS Keychain. |
+   | Claude Code, `air` | Run `air login` once. |
+   | Codex, `subscription` | Run `codex-client login`. |
+   | Codex, `api` | Run `codex-client login --with-api-key`. |
+
+5. Start the agent with `claude-client` in any tab. If an open zsh terminal does not find or suggest
+   the new command, run `rehash` there. The folder `~/.local/bin` must be on the `PATH`.
+
+The first list from `init` has `codex-air` with the folder `~/.codex`. If Codex does not use Air in
+that folder, change the `type` of this entry to `subscription`.
+
+To remove a profile, delete its entry and its file in `~/.local/bin`. The folder of the profile
+stays, with its login and its conversations.
+
 ## Another profile for an existing conversation
 
 A running agent cannot change its profile. The person quits Claude Code, which prints the session

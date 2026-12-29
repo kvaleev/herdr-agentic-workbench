@@ -52,7 +52,6 @@ DEFAULTS = [
     {"tool": "claude", "name": "api", "dir": "~/.claude-api", "type": "api"},
     {"tool": "codex", "name": "personal", "dir": "~/.codex-personal", "type": "subscription"},
     {"tool": "codex", "name": "work", "dir": "~/.codex-work", "type": "subscription"},
-    # ~/.codex already sends its requests through Air (its config.toml says so).
     {"tool": "codex", "name": "air", "dir": "~/.codex", "type": "air"},
     {"tool": "codex", "name": "api", "dir": "~/.codex-api", "type": "api"},
 ]
@@ -408,7 +407,7 @@ def login_env(p, environ):
 def start(p, args, environ):
     """(argv, environment) that start the agent."""
     env = login_env(p, environ)
-    # Codex in its default folder is already set up for Air.
+    # An Air profile in Codex's default folder: config.toml there selects Air, so start plain codex.
     if p.get("type") == "air" and p["dir"] != DEFAULT_DIR["codex"]:
         return ["air", "agents", "run", AIR_AGENT[p["tool"]], "--"] + args, env
     if p.get("type") == "api" and p["tool"] == "claude":
