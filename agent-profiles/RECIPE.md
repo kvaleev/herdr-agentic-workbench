@@ -23,8 +23,15 @@ cannot find the profile, the badge shows `?` and the tooltip shows the reason.
 - `claude-air` starts Claude Code with `air agents run claude-code`.
 - `claude-api` reads its key from the macOS Keychain.
 - Plain `claude` and `codex` do not change.
-- The badge comes from the environment of the running agent. The script compares the folder with
-  the profiles. The badge shows `?` if the environment selects another login.
+- Claude Code records in the conversation file which kinds of login the conversation used: a
+  subscription login, an API key, or a token for a custom address. If the session sent a request
+  since it started, the badge comes from this list. The script drops the logins that the process
+  cannot use, for example an API key if its environment has no key. If one kind remains, the badge
+  shows it. An API key shows the `api` profile and a token for a custom address shows the `air`
+  profile, also if the session uses the folder of another profile.
+- Before the first request, and for Codex, the badge comes from the environment of the running
+  agent. The script compares the folder with the profiles.
+- The badge shows `?` if the login is unclear or fits no profile.
 - Each profile has its own login and its own conversation history.
 
 ## Setup
@@ -57,6 +64,10 @@ claude-work --from <session-id>
 - Claude Code copies the conversation to the new profile with a new session ID. The old
   conversation does not change.
 - The flags of the old session do not apply to the new one.
+- If the conversation also used another login, the script shows a warning and waits for Enter.
+  Claude can refuse to continue a conversation in another organization: "403 This conversation
+  can't be continued in this organization". Some conversations continue and some do not. The
+  author does not know the exact rule.
 
 `--from` does not work with Codex, because `codex resume` does not find conversations of another
 `CODEX_HOME`.
@@ -78,8 +89,13 @@ claude-work --from <session-id>
   a snapshot uses the command line.
 - `air` stays in front of the agent that it starts. The script finds the agent among the child
   processes of `air`. Herdr itself can show the program as `air`.
-- If a session started with an API key and the person rejected that key later, the badge shows
-  the subscription, because the script reads the current choice.
+- If the person rejects an API key, a session that started earlier can still use it. The badge of a
+  session with a rejected key shows `?` until the first request of the session.
+- Claude Code lists the logins in the order of their first use. The last one is not always the
+  latest one, so the script does not use the order.
+- The list of logins in the conversation file has no documentation. A new Claude Code
+  version can change it. Then the badge comes from the environment only.
+- A token for a custom address can also belong to another service than Air.
 - The mod does not show a badge for agents on other machines.
 - The author tested the mod only on macOS.
 

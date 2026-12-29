@@ -158,6 +158,95 @@ class From(unittest.TestCase):
         self.assertIsNone(snap.claude_session(fg))
 
 
+def line(kind=None, at=None, **more):
+    return json.dumps(dict({"type": kind}, **({"timestamp": at} if at else {}), **more)) + "\n"
+
+
+def route(provider, credential):
+    return line("api-request-route", provider=provider, credential=credential)
+
+
+class RecordedLogin(unittest.TestCase):
+    START = 1797000000  # 2026-12-11T14:40:00Z
+    BEFORE, AFTER = "2026-12-11T14:00:00.000Z", "2026-12-11T15:00:00.000Z"
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = d.name
+        for sub in ("sessions", "projects/-x"):
+            os.makedirs(os.path.join(self.dir, sub))
+        self.path = os.path.join(self.dir, "projects", "-x", "s1.jsonl")
+        with open(os.path.join(self.dir, "sessions", "7.json"), "w") as f:
+            json.dump({"pid": 7, "sessionId": "s1", "startedAt": self.START * 1000}, f)
+        self.profiles = [{"tool": "claude", "name": "personal", "dir": self.dir, "type": "subscription"}] + PROFILES[1:]
+
+    def write(self, *lines):
+        with open(self.path, "w") as f:
+            f.writelines(lines)
+
+    def badge(self, **env):
+        found = ap.badge_of_session("claude", dict({"CLAUDE_CONFIG_DIR": self.dir}, **env), 7, self.profiles)
+        return found and found["name"]
+
+    def reply(self, at, model="claude-x", **more):
+        return line("assistant", at, message={"model": model}, **more)
+
+    def test_badges(self):
+        key, url = {"ANTHROPIC_API_KEY": "k"}, {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1"}
+        for logins, env, name in (
+                ([("anthropic", "login")], {}, "personal"), ([("anthropic", "login")], key, "personal"),
+                ([("anthropic", "key")], key, "api"), ([("unrecorded", "unrecorded"), ("anthropic", "key")], key, "api"),
+                ([("customEndpoint", "token")], url, "air"), ([("customEndpoint", "login")], url, "?"),
+                # Used before the start: this process has no key and no custom address.
+                ([("anthropic", "key"), ("customEndpoint", "login"), ("anthropic", "login")], {}, "personal"),
+                ([("anthropic", "login"), ("anthropic", "key")], {}, "personal"),
+                # Both are possible, and the order does not tell which one is the latest.
+                ([("anthropic", "login"), ("anthropic", "key")], key, "?"),
+                ([("anthropic", "key"), ("anthropic", "login")], key, "?"),
+                ([("anthropic", "key")], {}, "?")):
+            self.write(*[route(*l) for l in logins], self.reply(self.AFTER))
+            self.assertEqual(self.badge(**env), name, (logins, env))
+
+    def test_only_a_request_since_the_start_counts(self):
+        used = route("anthropic", "key")
+        for lines in ([], [used], [used, self.reply(self.BEFORE)], [used, self.reply(self.AFTER, "<synthetic>")],
+                      [self.reply(self.AFTER)]):
+            self.write(*lines)
+            self.assertIsNone(self.badge())
+            self.assertEqual(self.badge(ANTHROPIC_API_KEY="k"), "?")
+        self.write(used, self.reply(self.AFTER, "<synthetic>", isApiErrorMessage=True))
+        self.assertEqual(self.badge(ANTHROPIC_API_KEY="k"), "api")
+
+    def test_broken_or_missing_files(self):
+        self.write(line("user", self.AFTER, text='"api-request-route"'), '{broken "assistant"\n', '["assistant"]\n')
+        self.assertIsNone(self.badge())
+        self.assertIsNone(ap.session_logins(self.dir, 8, {}))
+        os.remove(self.path)
+        self.assertIsNone(self.badge())
+
+    def test_reads_only_the_end_of_a_large_file(self):
+        pad = line("user", self.AFTER, text="x" * 1000) * 2000
+        self.write(route("anthropic", "login"), pad, self.reply(self.AFTER))
+        self.assertIsNone(self.badge())
+        self.write(pad, route("anthropic", "login"), self.reply(self.AFTER))
+        self.assertEqual(self.badge(), "personal")
+
+    def test_from_warns_about_another_login(self):
+        here, work = self.profiles[0], self.profiles[1]
+        api = next(p for p in PROFILES if p["name"] == "api" and p["tool"] == "claude")
+        self.write(route("anthropic", "key"))
+        self.assertIn("an API key", ap.login_change(here, self.path))
+        self.assertIsNone(ap.login_change(api, self.path))
+        self.write(route("anthropic", "key"), route("anthropic", "login"))
+        self.assertIn("an API key", ap.login_change(here, self.path))
+        self.write(route("anthropic", "login"))
+        self.assertIsNone(ap.login_change(here, self.path))
+        self.assertIn("another profile", ap.login_change(work, self.path))
+        self.write(line("user", self.AFTER))
+        self.assertIsNone(ap.login_change(here, self.path))
+
+
 class Restore(unittest.TestCase):
     def setUp(self):
         self.snap = load_snapshot_script()

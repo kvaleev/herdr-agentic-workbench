@@ -11,12 +11,14 @@
   agent_profile.py detect                print the profile of each live agent in Herdr, as JSON
 
 A profile is a tool, a name and a configuration folder. Its command is "<tool>-<name>".
-The profile of a running agent comes from the environment of its process. This script never
+The profile of a running agent comes from the logins that Claude Code recorded in the
+conversation, or else from the environment of its process. This script never
 prints, saves or logs the values of keys and tokens.
 
 Other mods import this file for resolve(), config_dir() and identify().
 """
 import ctypes
+import datetime
 import glob
 import json
 import os
@@ -246,6 +248,104 @@ def identify(tool, env, air=False, profiles=None):
     return p, None
 
 
+TAIL = 1 << 20  # Claude Code writes the list again near the end of the file.
+
+
+def recorded_logins(path, since=0):
+    """(logins, requested): the (provider, credential) pairs that a Claude Code conversation used,
+    and whether it sent a request after `since` (seconds). Claude Code keeps the logins in the
+    order of their first use, so the last one is not always the latest one."""
+    logins, requested = [], False
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - TAIL))
+            lines = f.read().split(b"\n")
+    except OSError:
+        return logins, requested
+    for line in lines[1:] if size > TAIL else lines:  # the first one can be cut in the middle
+        if b'"api-request-route"' not in line and b'"assistant"' not in line:
+            continue
+        try:
+            item = json.loads(line)
+            if item.get("type") == "api-request-route":
+                login = (item.get("provider"), item.get("credential"))
+                if login[1] not in (None, "none", "unrecorded") and login not in logins:
+                    logins.append(login)
+            elif item.get("type") == "assistant" and not requested:
+                # Claude Code also writes messages of its own, without a request.
+                sent = item.get("isApiErrorMessage") or item["message"].get("model") != "<synthetic>"
+                when = datetime.datetime.fromisoformat(item["timestamp"].replace("Z", "+00:00")).timestamp()
+                requested = bool(sent) and when >= since
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return logins, requested
+
+
+def kind_of_login(login):
+    """The profile type of a recorded login, or None if it can be more than one."""
+    provider, credential = login
+    if provider == "anthropic":
+        return {"login": "subscription", "key": "api"}.get(credential)
+    # Air sends the requests through an address on this computer, with a token.
+    return "air" if login == ("customEndpoint", "token") else None
+
+
+def session_logins(folder, pid, env):
+    """The logins that a running Claude Code session can have used since it started, or None if
+    it did not send a request since then."""
+    try:
+        with open(os.path.join(folder, "sessions", "%d.json" % int(pid))) as f:
+            session = json.load(f)
+        sid, started = str(session["sessionId"]), session["startedAt"] / 1000
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    files = glob.glob(os.path.join(glob.escape(folder), "projects", "*", glob.escape(sid) + ".jsonl"))
+    logins, requested = recorded_logins(max(files, key=os.path.getmtime), started) if files else ([], False)
+    if not requested or not logins:
+        return None
+    try:
+        with open(os.path.join(folder, "settings.json")) as f:
+            settings = json.load(f)
+        extra = settings.get("env") or {}
+        helper = settings.get("apiKeyHelper")
+    except (OSError, ValueError, AttributeError):
+        extra, helper = {}, None
+    # The list also contains the logins from before the start. Drop what this process cannot use.
+    address = env.get("ANTHROPIC_BASE_URL") or extra.get("ANTHROPIC_BASE_URL")
+    key = env.get("ANTHROPIC_API_KEY") or extra.get("ANTHROPIC_API_KEY") or helper
+    return [l for l in logins if (address or l[0] != "customEndpoint") and (key or l[1] != "key")]
+
+
+def badge_of_session(tool, env, pid, profiles):
+    """The badge from the recorded logins of a Claude Code session, or None without a record."""
+    folder = config_dir(tool, env)
+    here = next((p for p in profiles if p["tool"] == tool and p["dir"] == folder), None)
+    where = "in the folder %s" % folder.replace(HOME, "~", 1)
+    logins = session_logins(folder, pid, env)
+    if logins is None:
+        key = env.get("ANTHROPIC_API_KEY")
+        if key and here and here.get("type", "subscription") == "subscription" and not key_approved(folder, key):
+            # The person rejected the key, but a session from before that still uses it.
+            return {"name": "?", "color": None,
+                    "tip": "The agent has an API key that is rejected now, and it sent no request since it started, %s" % where}
+        return None
+    kinds = {kind_of_login(l) for l in logins}
+    kind = kinds.pop() if len(kinds) == 1 else None
+    if here and kind and here.get("type", "subscription") == kind:
+        return badge(here)
+    if kind in ("api", "air"):
+        same = [p for p in profiles if p["tool"] == tool and p.get("type") == kind]
+        one = same[0] if len(same) == 1 else {"name": kind}
+        return {"name": one["name"], "color": one.get("color"), "tip": "%s, %s" % (TYPES[kind], where)}
+    return {"name": "?", "color": None, "tip": "The recorded logins of the conversation do not show which one it uses now, %s" % where}
+
+
+def badge(p):
+    tip = [command_of(p), TYPES.get(p.get("type"), p.get("type") or ""), organization(p)]
+    return {"name": p["name"], "color": p.get("color"), "tip": " · ".join(x for x in tip if x)}
+
+
 def organization(p):
     if p["tool"] != "claude" or p.get("type", "subscription") != "subscription":
         return None
@@ -281,12 +381,16 @@ def detect(terminals, profiles):
         if t.get("state") != "live" or not tool or "/" in t["address"]:
             continue
         env = process(fg.get("pid"))[1] if fg.get("pid") else None
+        if tool == "claude" and env is not None and not fg.get("air"):
+            found = badge_of_session(tool, env, fg["pid"], profiles)
+            if found:
+                out[t["address"]] = found
+                continue
         p, reason = identify(tool, env, bool(fg.get("air")), profiles)
         if not p:
             out[t["address"]] = {"name": "?", "color": None, "tip": reason}
             continue
-        tip = [command_of(p), TYPES.get(p.get("type"), p.get("type") or ""), organization(p)]
-        out[t["address"]] = {"name": p["name"], "color": p.get("color"), "tip": " · ".join(x for x in tip if x)}
+        out[t["address"]] = badge(p)
     return out
 
 
@@ -325,6 +429,36 @@ def find_conversation(sid, profiles):
     return max(files, key=os.path.getmtime, default=None)
 
 
+def login_change(p, path):
+    """A warning if the conversation used another login than this profile, or None."""
+    target = p.get("type", "subscription")
+    names = {"api": "an API key", "air": "JetBrains Air", "subscription": "a subscription login"}
+    used = []
+    for login in recorded_logins(path)[0]:
+        kind = kind_of_login(login)
+        if kind == "subscription" and not path.startswith(os.path.join(p["dir"], "")):
+            used.append("the login of another profile")
+        elif kind != target:
+            used.append(names.get(kind, "another login"))
+    if not used:
+        return None
+    return ("this conversation also used %s, and %s uses %s. If they belong to different organizations, Claude can "
+            "refuse to continue it (error 403). The old conversation does not change."
+            % (" and ".join(dict.fromkeys(used)), command_of(p), names.get(target, target)))
+
+
+def warn(text):
+    print("agent-profile: " + text, file=sys.stderr)
+    # Claude Code can clear the screen when it starts, so wait until the person read it.
+    if sys.stdin.isatty() and sys.stderr.isatty():
+        try:
+            print("Press Enter to continue, or Ctrl+C to stop. ", end="", file=sys.stderr, flush=True)
+            sys.stdin.readline()
+        except KeyboardInterrupt:
+            print(file=sys.stderr)
+            sys.exit(130)
+
+
 def expand_from(p, args, profiles):
     """The arguments with `--from <session-id>` replaced. Claude Code then writes a copy of the
     conversation in this profile's folder, and does not change the old file."""
@@ -342,6 +476,9 @@ def expand_from(p, args, profiles):
     path = find_conversation(sid, profiles)
     if not path:
         fail("no profile has a conversation with the ID %s" % sid)
+    change = login_change(p, path)
+    if change:
+        warn(change)
     return ["--resume", path, "--fork-session"] + rest
 
 
