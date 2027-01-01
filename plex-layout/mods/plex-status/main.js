@@ -98,6 +98,8 @@ export default class PlexStatus extends View {
     const pic = p && icon(p.program, 13, t.dim);
     // The login the pane's agent uses, from the agent-profiles mod.
     const login = p && shared("agent-profiles.badges")?.[p.terminal];
+    // The usage limits of that login, from the same mod.
+    const limits = p && shared("agent-profiles.limits")?.[p.terminal];
     const button = (id, glyph, tip, command, args) => div().id(id).p(3).rounded(4).flex_none().text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
@@ -108,13 +110,21 @@ export default class PlexStatus extends View {
         .on_click(() => run("pane.focus", { pane: p.pane }))
         .when(Boolean(pic), (el) => el.child(pic))
         .child(div().flex_none().max_w(240).truncate().font_medium().text_color(t.foreground).child(name))
-        .when(Boolean(login), (el) => el.child(div().id("status-login").flex_none().text_size(10.5)
-          .text_color(login.color ?? (login.name === "?" ? t.muted : t.dim)).tooltip(login.tip).child(login.name)))
         .child(div().min_w(0).truncate().text_color(t.dim).child(folder(p.cwd)))
         .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
         .when(p.status === "blocked", (el) => el.child(div().flex_none().px(6).h(17).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
         .when(p.status === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))))
       .when(!p, (el) => el.child(div().flex_1()))
+      // The login of the pane's agent, and its usage limits.
+      .when(Boolean(login), (el) => el.child(h_flex().flex_none().gap(8).items_center()
+        .child(h_flex().id("status-login").gap(6).items_center().tooltip(login.tip).child(svg("mods/plex-status/user.svg").size(13))
+          .child(div().text_color(login.color ?? t.muted).child(login.name)))
+        .when(Boolean(limits?.parts?.length), (el) => el.child(h_flex().id("status-limits").gap(6).items_center().tooltip(limits.tip)
+          .children(limits.parts.flatMap(({ label, value, level }, i) => [
+            ...(i ? [div().text_color(t.dim).child("·")] : []),
+            h_flex().gap(4).when(Boolean(label), (el) => el.child(div().text_color(t.dim).child(label)))
+              .child(div().text_color([t.muted, t.ansi3, t.ansi1][level] ?? t.muted).child(value)),
+          ]))))))
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
       .child(h_flex().flex_none().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)

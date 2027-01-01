@@ -36,7 +36,8 @@ From left to right:
   - The Files and Changes panel, 368px wide (280 to 900px). The panel is hidden until the
     person opens it.
   - The status bar (`plex-status`), 28px high. The status bar shows the program icon, the name
-    and the folder of the focused pane (with `~` for the home folder), its agent state, "This
+    and the folder of the focused pane (with `~` for the home folder), its agent state, the
+    login of its agent with the usage limits (from `agent-profiles`), "This
     computer" (or the machine name), the branch, "N agents · N need you", the buttons Split
     right, Split down, Zoom (with two or more panes) and Close pane, and the palette key
     ("⌘⇧P  commands").

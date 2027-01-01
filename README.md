@@ -156,6 +156,8 @@ following:
 - `agent-profiles` reads the environment of the running agents to find their configuration
   folders. It does not save or print keys. Its start commands change the environment of the agent
   that they start.
+  Every 5 minutes it asks Air and Codex for the usage limits of their logins. It saves the limits in
+  `~/.local/state/agent-profiles`.
 - `move-tab` runs its `herdr-move-tab` script only when the person chooses a space. The script
   changes the document in herdr-core that contains Herdr's spaces and tabs.
 - `plex-layout` contains all of the above. In this layout, `session-names` runs only while the

@@ -11,6 +11,9 @@ The badge is small text in the `dim` color, without a background.
 A tooltip on the badge shows the start command, the login type and the organization. If the mod
 cannot find the profile, the badge shows `?` and the tooltip shows the reason.
 
+The status bar of the Plex layout shows the login of the focused tab and its usage limits before the
+computer name, for example `personal  5h 42% · week 18%`. The setup of this is in the section "Usage limits".
+
 ## How it behaves
 
 - A profile is a tool, a name, a configuration folder, a type (`subscription`, `air` or `api`)
@@ -29,7 +32,9 @@ cannot find the profile, the badge shows `?` and the tooltip shows the reason.
   cannot use, for example an API key if its environment has no key. If one kind remains, the badge
   shows it. An API key shows the `api` profile and a token for a custom address shows the `air`
   profile, also if the session uses the folder of another profile.
-- Before the first request, and for Codex, the badge comes from the environment of the running
+- Before the first request, a session that has the usage limits of a subscription shows the
+  subscription profile of its folder.
+- Otherwise, before the first request and for Codex, the badge comes from the environment of the running
   agent. The script compares the folder with the profiles.
 - The badge shows `?` if the login is unclear or fits no profile.
 - Each profile has its own login and its own conversation history.
@@ -99,6 +104,40 @@ that folder, change the `type` of this entry to `subscription`.
 To remove a profile, delete its entry and its file in `~/.local/bin`. The folder of the profile
 stays, with its login and its conversations.
 
+## Usage limits
+
+| Login | The status bar shows | Source |
+|---|---|---|
+| Claude Code, `subscription` | Used part of the 5-hour and the weekly limit | The status line data of Claude Code |
+| Codex, `subscription` | Used part of each limit | `account/rateLimits/read` of `codex app-server` |
+| `air` | Used and total credits of the period | `air limit --json` |
+| Claude Code, `api` | Estimated cost of the session | The status line data of Claude Code |
+
+A number is yellow from 80% and red from 95%. The tooltip shows when each limit resets, the time of
+the numbers, and the limits of the other logins. If the badge is `?`, the bar shows no limits.
+
+Air and Codex need no setup. Claude Code gives its numbers only to a status line command. To get
+them, the person adds this to `~/.claude/settings.json`:
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "sh ~/.config/herdr-app/mods/agent-profiles/save-limits.sh"
+}
+```
+
+- The other Claude Code profiles link to this file, so one entry is enough.
+- The command saves the data and prints nothing. Claude Code still keeps one empty row for it under
+  the input field.
+- If there is already a status line script, it can send its input to `save-limits.sh` too.
+- Claude Code starts the command after each reply. It takes about 6 ms of processor time. It sends
+  no request and uses no tokens.
+- The numbers of a Claude Code login change only when a session on this computer gets a reply.
+- The mod asks Air and Codex every 5 minutes. It hides an answer that is older than one hour.
+- The files are in `~/.local/state/agent-profiles`. Only the user can read them. The data of Claude
+  Code contains the folder and the name of the session. The mod deletes a file after 8 days
+  without a change.
+
 ## Another profile for an existing conversation
 
 A running agent cannot change its profile. The person quits Claude Code, which prints the session
@@ -129,6 +168,8 @@ claude-work --from <session-id>
   if it is installed, to find the configuration folder of each agent.
 - `mods/agent-profiles/main.js` runs `detect` when a program changes and every 30 seconds. It
   writes `{address: {name, color, tip}}` to the shared value `agent-profiles.badges`.
+- `mods/agent-profiles/agent_limits.py` reads and asks for the usage limits. `main.js` writes
+  `{address: {parts: [{label, value, level}], tip}}` to the shared value `agent-profiles.limits`.
 - The layout block is:
   `{"id": "agent-profiles", "type": "block", "size": {"px": 0}, "resizable": false,
   "content": {"mod": "agent-profiles"}}`.
@@ -147,6 +188,7 @@ claude-work --from <session-id>
   version can change it. Then the badge comes from the environment only.
 - A token for a custom address can also belong to another service than Air.
 - The mod does not show a badge for agents on other machines.
+- The author tested the Codex limits only with a made-up answer, without a Codex subscription.
 - The author tested the mod only on macOS.
 
 ## Done when

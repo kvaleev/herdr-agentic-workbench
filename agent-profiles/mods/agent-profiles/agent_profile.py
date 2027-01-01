@@ -8,7 +8,9 @@
   agent_profile.py run <command> [args]  start the agent with that profile
                                          claude only: --from <session-id> as the first argument
                                          continues a copy of a conversation of any profile
-  agent_profile.py detect                print the profile of each live agent in Herdr, as JSON
+  agent_profile.py detect                print the profile of each live agent in Herdr, and the
+                                         saved usage limits of its login, as JSON
+  agent_profile.py fetch                 ask Air and Codex for their usage limits and save them
 
 A profile is a tool, a name and a configuration folder. Its command is "<tool>-<name>".
 The profile of a running agent comes from the logins that Claude Code recorded in the
@@ -290,14 +292,21 @@ def kind_of_login(login):
     return "air" if login == ("customEndpoint", "token") else None
 
 
-def session_logins(folder, pid, env):
-    """The logins that a running Claude Code session can have used since it started, or None if
-    it did not send a request since then."""
+def session_of(folder, pid):
+    """(session ID, start time) of a running Claude Code process, or (None, None)."""
     try:
         with open(os.path.join(folder, "sessions", "%d.json" % int(pid))) as f:
             session = json.load(f)
-        sid, started = str(session["sessionId"]), session["startedAt"] / 1000
+        return str(session["sessionId"]), session["startedAt"] / 1000
     except (OSError, ValueError, KeyError, TypeError):
+        return None, None
+
+
+def session_logins(folder, pid, env):
+    """The logins that a running Claude Code session can have used since it started, or None if
+    it did not send a request since then."""
+    sid, started = session_of(folder, pid)
+    if not sid:
         return None
     files = glob.glob(os.path.join(glob.escape(folder), "projects", "*", glob.escape(sid) + ".jsonl"))
     logins, requested = recorded_logins(max(files, key=os.path.getmtime), started) if files else ([], False)
@@ -323,6 +332,10 @@ def badge_of_session(tool, env, pid, profiles):
     where = "in the folder %s" % folder.replace(HOME, "~", 1)
     logins = session_logins(folder, pid, env)
     if logins is None:
+        import agent_limits
+        # Only a subscription login has these limits.
+        if here and here.get("type", "subscription") == "subscription" and agent_limits.has_limits(*session_of(folder, pid)):
+            return badge(here)
         key = env.get("ANTHROPIC_API_KEY")
         if key and here and here.get("type", "subscription") == "subscription" and not key_approved(folder, key):
             # The person rejected the key, but a session from before that still uses it.
@@ -336,13 +349,14 @@ def badge_of_session(tool, env, pid, profiles):
     if kind in ("api", "air"):
         same = [p for p in profiles if p["tool"] == tool and p.get("type") == kind]
         one = same[0] if len(same) == 1 else {"name": kind}
-        return {"name": one["name"], "color": one.get("color"), "tip": "%s, %s" % (TYPES[kind], where)}
+        return {"name": one["name"], "color": one.get("color"), "tip": "%s, %s" % (TYPES[kind], where), "type": kind}
     return {"name": "?", "color": None, "tip": "The recorded logins of the conversation do not show which one it uses now, %s" % where}
 
 
 def badge(p):
     tip = [command_of(p), TYPES.get(p.get("type"), p.get("type") or ""), organization(p)]
-    return {"name": p["name"], "color": p.get("color"), "tip": " · ".join(x for x in tip if x)}
+    return {"name": p["name"], "color": p.get("color"), "tip": " · ".join(x for x in tip if x),
+            "type": p.get("type", "subscription")}
 
 
 def organization(p):
@@ -369,8 +383,9 @@ def core_terminals():
     raise RuntimeError("no answer from herdr-core")
 
 
-def detect(terminals, profiles):
-    """{address: badge} for each live agent on this computer."""
+def detect(terminals, profiles, logins=None):
+    """{address: badge} for each live agent on this computer. For each agent with a known login,
+    `logins` gets {address: (tool, type, folder, session ID)}."""
     out = {}
     if not profiles:
         return out
@@ -382,14 +397,16 @@ def detect(terminals, profiles):
         env = process(fg.get("pid"))[1] if fg.get("pid") else None
         if tool == "claude" and env is not None and not fg.get("air"):
             found = badge_of_session(tool, env, fg["pid"], profiles)
-            if found:
-                out[t["address"]] = found
-                continue
-        p, reason = identify(tool, env, bool(fg.get("air")), profiles)
-        if not p:
-            out[t["address"]] = {"name": "?", "color": None, "tip": reason}
-            continue
-        out[t["address"]] = badge(p)
+        else:
+            found = None
+        if not found:
+            p, reason = identify(tool, env, bool(fg.get("air")), profiles)
+            found = badge(p) if p else {"name": "?", "color": None, "tip": reason}
+        out[t["address"]] = found
+        if logins is not None and found.get("type"):
+            folder = config_dir(tool, env)
+            sid = session_of(folder, fg.get("pid"))[0] if tool == "claude" else None
+            logins[t["address"]] = (tool, found["type"], folder, sid)
     return out
 
 
@@ -607,12 +624,19 @@ def main(argv):
         if not shutil.which(args[0]):
             fail("%s is not on the PATH" % args[0])
         os.execvpe(args[0], args, env)
-    elif cmd == "detect":
+    elif cmd in ("detect", "fetch"):
+        import agent_limits
         # Herdr can start this script with a short PATH.
         os.environ["PATH"] = os.pathsep.join([os.path.join(HOME, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
                                               os.environ.get("PATH", "/usr/bin:/bin")])
         profiles = read_profiles()
-        json.dump({"agents": detect(core_terminals(), profiles) if profiles else {}}, sys.stdout)
+        if cmd == "fetch":
+            for problem in agent_limits.fetch(profiles, login_env):
+                print(problem, file=sys.stderr)
+            return
+        logins = {}
+        agents = detect(core_terminals(), profiles, logins) if profiles else {}
+        json.dump({"agents": agents, "limits": agent_limits.of_agents(logins, profiles)}, sys.stdout)
     else:
         print(__doc__)
         sys.exit(0 if cmd in ("help", "-h", "--help") else 2)
