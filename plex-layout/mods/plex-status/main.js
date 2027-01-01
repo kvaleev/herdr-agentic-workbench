@@ -3,7 +3,7 @@
 // and close buttons. The Plex layout's panes have no header, so this is where those live.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, run, window, keys, home, shared } from "herdr";
+import { spaces, panes, theme, run, window, keys, home, shared } from "herdr";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -90,8 +90,6 @@ export default class PlexStatus extends View {
   render() {
     const t = theme();
     const space = spaces().find(s => s.active);
-    const list = agents();
-    const needs = list.filter(a => a.status === "blocked").length;
     const label = (icon, text) => h_flex().flex_none().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     const { pane: p, count } = this.pane();
     const name = p && (p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell");
@@ -126,8 +124,6 @@ export default class PlexStatus extends View {
           ]))))))
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
-      .child(h_flex().flex_none().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`)
-        .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .when(Boolean(p), (el) => el.child(h_flex().flex_none().gap(2).items_center()
         .child(button("st-split-r", "split-right", this.tip("Split right", "pane.split:right"), "pane.split", { direction: "right", pane: p.pane }))
         .child(button("st-split-d", "split-down", this.tip("Split down", "pane.split:down"), "pane.split", { direction: "down", pane: p.pane }))

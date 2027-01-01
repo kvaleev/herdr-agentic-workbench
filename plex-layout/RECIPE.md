@@ -38,7 +38,7 @@ From left to right:
   - The status bar (`plex-status`), 28px high. The status bar shows the program icon, the name
     and the folder of the focused pane (with `~` for the home folder), its agent state, the
     login of its agent with the usage limits (from `agent-profiles`), "This
-    computer" (or the machine name), the branch, "N agents · N need you", the buttons Split
+    computer" (or the machine name), the branch, the buttons Split
     right, Split down, Zoom (with two or more panes) and Close pane, and the palette key
     ("⌘⇧P  commands").
 - **The look**: the terminals use the font IBM Plex Mono Text. The theme is `plex-dark` in dark
