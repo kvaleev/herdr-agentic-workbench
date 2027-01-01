@@ -104,7 +104,7 @@ export default class PlexStatus extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
       .child(svg(`mods/pane/${glyph}.svg`).size(13));
-    return h_flex().size_full().min_w(0).px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+    return h_flex().size_full().min_w(0).px(14).gap(24).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       // The focused pane: what a pane header would show.
       .when(Boolean(p), (el) => el.child(h_flex().id("status-pane").flex_1().min_w(0).gap(7).items_center()
         .on_click(() => run("pane.focus", { pane: p.pane }))
@@ -115,14 +115,13 @@ export default class PlexStatus extends View {
         .when(p.status === "blocked", (el) => el.child(div().flex_none().px(6).h(17).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
         .when(p.status === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))))
       .when(!p, (el) => el.child(div().flex_1()))
-      // The login of the pane's agent, and its usage limits.
-      .when(Boolean(login), (el) => el.child(h_flex().flex_none().gap(8).items_center()
-        .child(h_flex().id("status-login").gap(6).items_center().tooltip(login.tip).child(svg("mods/plex-status/user.svg").size(13))
-          .child(div().text_color(login.color ?? t.muted).child(login.name)))
-        .when(Boolean(limits?.parts?.length), (el) => el.child(h_flex().id("status-limits").gap(6).items_center().tooltip(limits.tip)
-          .children(limits.parts.flatMap(({ label, value, level }, i) => [
-            ...(i ? [div().text_color(t.dim).child("·")] : []),
-            h_flex().gap(4).when(Boolean(label), (el) => el.child(div().text_color(t.dim).child(label)))
+      // The login of the pane's agent, and its usage limits: one group, "personal · 5h 42% · week 18%".
+      .when(Boolean(login), (el) => el.child(h_flex().flex_none().gap(5).items_center()
+        .child(div().id("status-login").text_color(login.color ?? t.muted).tooltip(login.tip).child(login.name))
+        .when(Boolean(limits?.parts?.length), (el) => el.child(h_flex().id("status-limits").gap(5).items_center().tooltip(limits.tip)
+          .children(limits.parts.flatMap(({ label, value, level }) => [
+            div().text_color(t.dim).child("·"),
+            h_flex().gap(3).when(Boolean(label), (el) => el.child(div().text_color(t.dim).child(label)))
               .child(div().text_color([t.muted, t.ansi3, t.ansi1][level] ?? t.muted).child(value)),
           ]))))))
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))

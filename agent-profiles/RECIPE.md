@@ -12,7 +12,7 @@ A tooltip on the badge shows the start command, the login type and the organizat
 cannot find the profile, the badge shows `?` and the tooltip shows the reason.
 
 The status bar of the Plex layout shows the login of the focused tab and its usage limits before the
-computer name, for example `personal  5h 42% · week 18%`. The setup of this is in the section "Usage limits".
+computer name, for example `personal · 5h 42% · week 18%`. The setup of this is in the section "Usage limits".
 
 ## How it behaves
 
@@ -36,7 +36,9 @@ computer name, for example `personal  5h 42% · week 18%`. The setup of this is 
   subscription profile of its folder.
 - Otherwise, before the first request and for Codex, the badge comes from the environment of the running
   agent. The script compares the folder with the profiles.
-- The badge shows `?` if the login is unclear or fits no profile.
+- If the login is not certain, the badge shows the last used login of the conversation, and the
+  tooltip says that it is not certain. Without a recorded login, it shows the profile of the folder.
+- The badge shows `?` only if no profile fits.
 - Each profile has its own login and its own conversation history.
 
 ## Setup
@@ -180,10 +182,11 @@ claude-work --from <session-id>
   a snapshot uses the command line.
 - `air` stays in front of the agent that it starts. The script finds the agent among the child
   processes of `air`. Herdr itself can show the program as `air`.
-- If the person rejects an API key, a session that started earlier can still use it. The badge of a
-  session with a rejected key shows `?` until the first request of the session.
-- Claude Code lists the logins in the order of their first use. The last one is not always the
-  latest one, so the script does not use the order.
+- If the person rejects an API key, a session that started earlier can still use it. Until the first
+  request of such a session, the badge shows the last used login, which can be wrong. The limits
+  next to it then belong to the wrong login too.
+- Claude Code lists the logins in the order of their first use. If a conversation used more than one
+  login, the last one in the list is probably the latest one, but not always.
 - The list of logins in the conversation file has no documentation. A new Claude Code
   version can change it. Then the badge comes from the environment only.
 - A token for a custom address can also belong to another service than Air.

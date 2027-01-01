@@ -201,27 +201,31 @@ class RecordedLogin(unittest.TestCase):
                 # Used before the start: this process has no key and no custom address.
                 ([("anthropic", "key"), ("customEndpoint", "login"), ("anthropic", "login")], {}, "personal"),
                 ([("anthropic", "login"), ("anthropic", "key")], {}, "personal"),
-                # Both are possible, and the order does not tell which one is the latest.
-                ([("anthropic", "login"), ("anthropic", "key")], key, "?"),
-                ([("anthropic", "key"), ("anthropic", "login")], key, "?"),
-                ([("anthropic", "key")], {}, "?")):
+                # Both are possible: the last one in the list, with a note in the tooltip.
+                ([("anthropic", "login"), ("anthropic", "key")], key, "api"),
+                ([("anthropic", "key"), ("anthropic", "login")], key, "personal"),
+                ([("anthropic", "key")], {}, "personal")):
             self.write(*[route(*l) for l in logins], self.reply(self.AFTER))
             self.assertEqual(self.badge(**env), name, (logins, env))
 
     def test_only_a_request_since_the_start_counts(self):
         used = route("anthropic", "key")
-        for lines in ([], [used], [used, self.reply(self.BEFORE)], [used, self.reply(self.AFTER, "<synthetic>")],
-                      [self.reply(self.AFTER)]):
+        for lines, last in (([], "personal"), ([used], "api"), ([used, self.reply(self.BEFORE)], "api"),
+                            ([used, self.reply(self.AFTER, "<synthetic>")], "api"), ([self.reply(self.AFTER)], "personal"),
+                            ([used, route("anthropic", "login")], "personal"), ([route("customEndpoint", "token")], "air")):
             self.write(*lines)
             self.assertIsNone(self.badge())
-            self.assertEqual(self.badge(ANTHROPIC_API_KEY="k"), "?")
+            # With a rejected key: the last used login, and the tooltip says that it is not certain.
+            self.assertEqual(self.badge(ANTHROPIC_API_KEY="k"), last)
+            tip = ap.badge_of_session("claude", {"CLAUDE_CONFIG_DIR": self.dir, "ANTHROPIC_API_KEY": "k"}, 7, self.profiles)["tip"]
+            self.assertIn("not certain", tip)
         self.write(used, self.reply(self.AFTER, "<synthetic>", isApiErrorMessage=True))
         self.assertEqual(self.badge(ANTHROPIC_API_KEY="k"), "api")
 
     def test_broken_or_missing_files(self):
         self.write(line("user", self.AFTER, text='"api-request-route"'), '{broken "assistant"\n', '["assistant"]\n')
         self.assertIsNone(self.badge())
-        self.assertIsNone(ap.session_logins(self.dir, 8, {}))
+        self.assertEqual(ap.session_logins(self.dir, 8, {}), ([], False))
         os.remove(self.path)
         self.assertIsNone(self.badge())
 

@@ -303,15 +303,16 @@ def session_of(folder, pid):
 
 
 def session_logins(folder, pid, env):
-    """The logins that a running Claude Code session can have used since it started, or None if
-    it did not send a request since then."""
+    """(logins, requested) of a running Claude Code session. If it sent a request since it started,
+    these are the logins that it can have used since then. If not, these are all logins of the
+    conversation."""
     sid, started = session_of(folder, pid)
     if not sid:
-        return None
+        return [], False
     files = glob.glob(os.path.join(glob.escape(folder), "projects", "*", glob.escape(sid) + ".jsonl"))
     logins, requested = recorded_logins(max(files, key=os.path.getmtime), started) if files else ([], False)
     if not requested or not logins:
-        return None
+        return logins, False
     try:
         with open(os.path.join(folder, "settings.json")) as f:
             settings = json.load(f)
@@ -322,7 +323,7 @@ def session_logins(folder, pid, env):
     # The list also contains the logins from before the start. Drop what this process cannot use.
     address = env.get("ANTHROPIC_BASE_URL") or extra.get("ANTHROPIC_BASE_URL")
     key = env.get("ANTHROPIC_API_KEY") or extra.get("ANTHROPIC_API_KEY") or helper
-    return [l for l in logins if (address or l[0] != "customEndpoint") and (key or l[1] != "key")]
+    return [l for l in logins if (address or l[0] != "customEndpoint") and (key or l[1] != "key")], True
 
 
 def badge_of_session(tool, env, pid, profiles):
@@ -330,27 +331,39 @@ def badge_of_session(tool, env, pid, profiles):
     folder = config_dir(tool, env)
     here = next((p for p in profiles if p["tool"] == tool and p["dir"] == folder), None)
     where = "in the folder %s" % folder.replace(HOME, "~", 1)
-    logins = session_logins(folder, pid, env)
-    if logins is None:
+    logins, requested = session_logins(folder, pid, env)
+    subscription = here and here.get("type", "subscription") == "subscription"
+    guess = None
+    if not requested:
         import agent_limits
         # Only a subscription login has these limits.
-        if here and here.get("type", "subscription") == "subscription" and agent_limits.has_limits(*session_of(folder, pid)):
+        if subscription and agent_limits.has_limits(*session_of(folder, pid)):
             return badge(here)
         key = env.get("ANTHROPIC_API_KEY")
-        if key and here and here.get("type", "subscription") == "subscription" and not key_approved(folder, key):
-            # The person rejected the key, but a session from before that still uses it.
-            return {"name": "?", "color": None,
-                    "tip": "The agent has an API key that is rejected now, and it sent no request since it started, %s" % where}
-        return None
-    kinds = {kind_of_login(l) for l in logins}
-    kind = kinds.pop() if len(kinds) == 1 else None
+        if not key or not subscription or key_approved(folder, key):
+            return None
+        # The person rejected the key, but a session from before that still uses it.
+        guess = "it sent no request since it started"
+    if subscription and not logins:
+        reason = guess or "the process cannot use the recorded logins"
+        return dict(badge(here), tip="%s · not certain: %s" % (badge(here)["tip"], reason))
+    kinds = [k for k in map(kind_of_login, logins) if k]
+    if requested and len({kind_of_login(l) for l in logins}) != 1:
+        guess = "the conversation used more than one login"
+    # The list has the order of the first use, so the last one is probably the latest one.
+    kind = kinds[-1] if kinds else None
+    found = None
     if here and kind and here.get("type", "subscription") == kind:
-        return badge(here)
-    if kind in ("api", "air"):
+        found = badge(here)
+    elif kind in ("api", "air"):
         same = [p for p in profiles if p["tool"] == tool and p.get("type") == kind]
         one = same[0] if len(same) == 1 else {"name": kind}
-        return {"name": one["name"], "color": one.get("color"), "tip": "%s, %s" % (TYPES[kind], where), "type": kind}
-    return {"name": "?", "color": None, "tip": "The recorded logins of the conversation do not show which one it uses now, %s" % where}
+        found = {"name": one["name"], "color": one.get("color"), "tip": "%s, %s" % (TYPES[kind], where), "type": kind}
+    if not found:
+        return {"name": "?", "color": None, "tip": "The recorded logins of the conversation fit no profile, %s" % where}
+    if guess:
+        found["tip"] += " · last used login, not certain: %s" % guess
+    return found
 
 
 def badge(p):
